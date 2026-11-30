@@ -181,3 +181,185 @@ class TestChunkSizeBound:
         assert sizes_holder[-1] == (n % _PERSIST_CHUNK_COMMUNITIES or _PERSIST_CHUNK_COMMUNITIES), (
             f"最后一块应为余数块，实际 {sizes_holder[-1]}"
         )
+
+
+class TestEntityBasedChunking:
+    """【门1】切块单位是实体链接数：单社区偏斜也必须被切开（2026-11-30）。
+
+    背景：耗时全在 `for link in entity_links` 的逐条落库。只按社区数切块时，
+    一个带 300 实体的社区会作为一整块提交（≈47s @ 0.156s/实体），单写线程照样
+    被占死 → 外部写 503。故本组用例直接盯「块内实体数」而不是「块内社区数」。
+    """
+
+    def test_single_community_300_entities_is_split(self):
+        """单社区 300 实体 → 必须切成多块，且每块 entities ≤ 常量。"""
+        from core.dream_pipeline import (
+            _PERSIST_CHUNK_ENTITIES,
+            _count_entity_links,
+        )
+
+        n_entities = 300
+        comm = {
+            "id": "skewed-community",
+            "entity_links": [
+                {"entity": f"E{i}", "occurrences": [f"o{i}"]}
+                for i in range(n_entities)
+            ],
+        }
+
+        class Store:
+            def link_entity_to_episode(self, ent, occ):
+                return True
+
+        dp = _make_pipeline(queue=None)
+        orig = dp._persist_entities_chunk
+        chunk_entities = []
+        chunk_ids = []
+
+        def spy(graphlite_store, chunk, seen):
+            chunk_entities.append(_count_entity_links(chunk))
+            chunk_ids.append([c.get("id") for c in chunk])
+            return orig(graphlite_store, chunk, seen)
+
+        dp._persist_entities_chunk = spy
+        created = asyncio.run(dp._persist_entities_chunked(Store(), [comm]))
+
+        assert created == n_entities, f"300 实体应全部落库，实际 {created}"
+        assert len(chunk_entities) > 1, (
+            f"单社区 {n_entities} 实体必须切成多块，实际只有 {len(chunk_entities)} 块"
+            f"（块内实体数 {chunk_entities}）—— 说明偏斜社区没被切片"
+        )
+        assert max(chunk_entities) <= _PERSIST_CHUNK_ENTITIES, (
+            f"某块 {max(chunk_entities)} 个实体，超过常量 {_PERSIST_CHUNK_ENTITIES}"
+        )
+        assert sum(chunk_entities) == n_entities, (
+            f"各块实体数之和应为 {n_entities}，实际 {sum(chunk_entities)}"
+        )
+        # 伪社区沿用原 id（只切 entity_links），便于日志/追溯归位到同一社区
+        assert all(ids == ["skewed-community"] for ids in chunk_ids), (
+            f"伪社区应保持同一 id，实际 {chunk_ids}"
+        )
+
+    def test_oversized_community_is_flushed_before_pseudo_chunks(self):
+        """偏斜社区前后的普通社区不得与伪社区混块（否则单块实体数越界）。"""
+        from core.dream_pipeline import _PERSIST_CHUNK_ENTITIES, _count_entity_links
+
+        small = [
+            {"id": f"s{i}", "entity_links": [{"entity": f"S{i}", "occurrences": [f"os{i}"]}]}
+            for i in range(20)
+        ]
+        skewed = {
+            "id": "big",
+            "entity_links": [
+                {"entity": f"B{i}", "occurrences": [f"ob{i}"]}
+                for i in range(_PERSIST_CHUNK_ENTITIES * 2)
+            ],
+        }
+        tail = [
+            {"id": f"t{i}", "entity_links": [{"entity": f"T{i}", "occurrences": [f"ot{i}"]}]}
+            for i in range(5)
+        ]
+
+        class Store:
+            def link_entity_to_episode(self, ent, occ):
+                return True
+
+        dp = _make_pipeline(queue=None)
+        orig = dp._persist_entities_chunk
+        sizes = []
+        ids = []
+
+        def spy(graphlite_store, chunk, seen):
+            sizes.append(_count_entity_links(chunk))
+            ids.append([c.get("id") for c in chunk])
+            return orig(graphlite_store, chunk, seen)
+
+        dp._persist_entities_chunk = spy
+        asyncio.run(dp._persist_entities_chunked(Store(), small + [skewed] + tail))
+
+        assert max(sizes) <= _PERSIST_CHUNK_ENTITIES, f"块内实体数越界：{sizes}"
+        assert any("big" in cids for cids in ids), "偏斜社区应出现"
+        # 伪社区块内只含 big，不与前后社区混块
+        for cids, size in zip(ids, sizes):
+            if "big" in cids and size == _PERSIST_CHUNK_ENTITIES:
+                assert cids == ["big"], f"伪社区块混入了其它社区：{cids}"
+
+
+class TestCrossChunkDedup:
+    """跨块去重：同一实体出现在两块，仍只写一次（seen 跨块共享）。"""
+
+    def test_same_entity_across_two_chunks_written_once(self):
+        from core.dream_pipeline import _PERSIST_CHUNK_ENTITIES
+
+        # 两个社区各 100 实体 > 150 上限 → 必然落在两块，Shared 横跨两块
+        per_comm = 100
+        comm_a = {
+            "id": "cA",
+            "entity_links": [{"entity": "Shared", "occurrences": ["occA"]}]
+            + [{"entity": f"A{i}", "occurrences": [f"oa{i}"]} for i in range(per_comm - 1)],
+        }
+        comm_b = {
+            "id": "cB",
+            "entity_links": [{"entity": "Shared", "occurrences": ["occB"]}]
+            + [{"entity": f"B{i}", "occurrences": [f"ob{i}"]} for i in range(per_comm - 1)],
+        }
+        assert per_comm <= _PERSIST_CHUNK_ENTITIES, "单社区须不超限（否则走偏斜分支）"
+
+        calls = []
+
+        class Store:
+            def link_entity_to_episode(self, ent, occ):
+                calls.append((ent, occ))
+                return True
+
+        dp = _make_pipeline(queue=None)
+        created = asyncio.run(dp._persist_entities_chunked(Store(), [comm_a, comm_b]))
+
+        assert created == 2 * per_comm - 1, (
+            f"同一实体只应计一次，应为 {2 * per_comm - 1}，实际 {created}"
+        )
+        shared_calls = [c for c in calls if c[0] == "Shared"]
+        assert shared_calls == [("Shared", "occA")], (
+            f"Shared 只应链接第一块的 occurrence，实际 {shared_calls}"
+        )
+
+
+class TestChunkLog:
+    """每块一行日志：`chunk i/n: communities=a entities=b duration=%.2fs`。"""
+
+    def test_每块打一行带实测时长的日志(self, caplog):
+        import logging
+        import re
+
+        from core.dream_pipeline import _PERSIST_CHUNK_ENTITIES
+
+        comm = {
+            "id": "log-comm",
+            "entity_links": [
+                {"entity": f"L{i}", "occurrences": [f"ol{i}"]}
+                for i in range(_PERSIST_CHUNK_ENTITIES + 10)
+            ],
+        }
+
+        class Store:
+            def link_entity_to_episode(self, ent, occ):
+                return True
+
+        dp = _make_pipeline(queue=None)
+        with caplog.at_level(logging.INFO, logger="core.dream_pipeline"):
+            asyncio.run(dp._persist_entities_chunked(Store(), [comm]))
+
+        pat = re.compile(
+            r"chunk (\d+)/(\d+): communities=(\d+) entities=(\d+) duration=(\d+\.\d{2})s"
+        )
+        hits = [pat.search(rec.getMessage()) for rec in caplog.records]
+        hits = [m for m in hits if m]
+        assert hits, "应至少输出一行 chunk 日志，实际日志：" + str(
+            [r.getMessage() for r in caplog.records]
+        )
+        first = hits[0]
+        assert first.group(3) == "1", f"首块社区数应为 1，实际 {first.group(3)}"
+        assert int(first.group(4)) <= _PERSIST_CHUNK_ENTITIES, (
+            f"日志里 entities={first.group(4)} 超过常量"
+        )
+        assert float(first.group(5)) >= 0.0
