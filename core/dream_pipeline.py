@@ -160,6 +160,13 @@ class SSMDreamWrapper:
         return adjusted, self._state
 
 
+# 【2026-11-30 写队列 503 根因】PERSIST 实体落库切块粒度。
+# 不切块时单任务处理 392 个实体耗时 61s，独占单写线程 → 期间所有外部写等满
+# wait_timeout=30s 变 503。切块后写线程在块间有机会排空 high 优先级队列。
+# 注意：priority 只能重排 pending，无法抢占 in-flight，所以必须切块而非提优先级。
+_PERSIST_CHUNK_COMMUNITIES = 20
+
+
 class DreamPipeline:
     """
     梦境八步管道。
@@ -445,8 +452,7 @@ class DreamPipeline:
             # 这里经写队列串行（_persist_async），候选保存不受影响。
             if graphlite_store is not None:
                 try:
-                    await self._persist_async(
-                        self._persist_entities, graphlite_store, communities)
+                    await self._persist_entities_chunked(graphlite_store, communities)
                     await self._persist_async(
                         self._persist_schema_evolution, graphlite_store, communities)
                     await self._persist_async(
@@ -1451,8 +1457,7 @@ Text:
                     graphlite_store, member_sets)
             await self._persist_async(
                 self._persist_hyperedges, graphlite_store, communities, dream_id)
-            await self._persist_async(
-                self._persist_entities, graphlite_store, communities)
+            await self._persist_entities_chunked(graphlite_store, communities)
             await self._persist_async(
                 self._persist_schema_evolution, graphlite_store, communities)
             await self._persist_async(
@@ -1463,17 +1468,11 @@ Text:
                          dream_id, persist_exc)
         return persist_created, persist_deleted, all_removed_ids, persist_degraded
 
-    def _persist_entities(self, graphlite_store, communities: list[dict]) -> int:
-        """Schema 自演化（P0-①）：community.entity_links → EntityNode + MENTIONS 边落库。
-
-        消费 _entity_linking_step 产出的实体链接（entity → occurrences 节点 id），
-        逐实体幂等创建 EntityNode 并连 MENTIONS 边（store 侧幂等去重）。
-        失败不阻塞（沿用 PERSIST degraded 语义，下次梦境自愈）。
-        """
+    def _persist_entities_chunk(
+        self, graphlite_store, communities: list[dict], seen: set[str]
+    ) -> int:
+        """单块实体落库（幂等）。`seen` 由调用方跨块共享，防同一实体在多个社区重复写。"""
         created = 0
-        if graphlite_store is None or not hasattr(graphlite_store, "link_entity_to_episode"):
-            return 0
-        seen: set[str] = set()
         for comm in communities:
             for link in comm.get("entity_links") or []:
                 ent = (link.get("entity") or "").strip()
@@ -1493,8 +1492,48 @@ Text:
                             "entity=%s occ=%s: %s", ent, occ, e)
                 if ok:
                     created += 1
+        return created
+
+    def _persist_entities(self, graphlite_store, communities: list[dict]) -> int:
+        """Schema 自演化（P0-①）同步版本：按块串行落库。
+
+        保持原签名供测试/同步调用方使用；生产路径请用 _persist_entities_chunked
+        （经写队列、low 优先级、块间让路），否则会独占写线程造成外部写 503。
+        """
+        if graphlite_store is None or not hasattr(graphlite_store, "link_entity_to_episode"):
+            return 0
+        seen: set[str] = set()
+        created = 0
+        for i in range(0, len(communities), _PERSIST_CHUNK_COMMUNITIES):
+            created += self._persist_entities_chunk(
+                graphlite_store, communities[i:i + _PERSIST_CHUNK_COMMUNITIES], seen)
         if created:
-            logger.info("Dream PERSIST: %d entities persisted (schema self-evolution)", created)
+            logger.info(
+                "Dream PERSIST: %d entities persisted (schema self-evolution)", created)
+        return created
+
+    async def _persist_entities_chunked(
+        self, graphlite_store, communities: list[dict]
+    ) -> int:
+        """经写队列按块落库，每块一个 priority="low" 任务（2026-11-30 503 根因修复）。
+
+        块与块之间 await 完成，写线程因此有机会先排空 high 优先级的外部写。
+        `seen` 跨块共享，语义与不切块时完全一致（同一实体只写一次）。
+        """
+        if graphlite_store is None or not hasattr(graphlite_store, "link_entity_to_episode"):
+            return 0
+        seen: set[str] = set()
+        created = 0
+        for i in range(0, len(communities), _PERSIST_CHUNK_COMMUNITIES):
+            chunk = communities[i:i + _PERSIST_CHUNK_COMMUNITIES]
+            created += await self._persist_async(
+                self._persist_entities_chunk, graphlite_store, chunk, seen,
+                priority="low",
+            )
+        if created:
+            logger.info(
+                "Dream PERSIST: %d entities persisted (chunked, schema self-evolution)",
+                created)
         return created
 
     # ─── AtomicFact 事实级中间层（P0-③）─────────────
