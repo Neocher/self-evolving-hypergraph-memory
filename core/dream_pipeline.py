@@ -1799,8 +1799,11 @@ Text:
         wait_timeout 为逐次等待上限覆盖（None → 用队列默认）；显式参数而非
         **kwargs，确保它不会误传给 fn（fallback to_thread 路径）。"""
         if self._write_queue is not None:
+            # wait_timeout 仅在需要覆盖时透传：None 时保持改造前的调用形状，
+            # 鸭子类型队列替身（_RecordingQueue/SelfEvolving 等）不受新关键字影响。
+            extra = {} if wait_timeout is None else {"wait_timeout": wait_timeout}
             return await self._write_queue.submit(
-                fn, *args, priority=priority, wait_timeout=wait_timeout, **kwargs
+                fn, *args, priority=priority, **extra, **kwargs
             )
         return await asyncio.to_thread(fn, *args, **kwargs)
 

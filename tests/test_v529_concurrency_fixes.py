@@ -73,6 +73,7 @@ class _RecordingQueue:
     async def submit(self, fn, *args, **kwargs):
         # 【v5.40】与真实 WriteQueue 一致：priority 是队列参数，不传给 fn
         kwargs.pop("priority", None)
+        kwargs.pop("wait_timeout", None)   # 与真实 WriteQueue 一致：队列参数不传给 fn
         self.calls.append(fn.__name__)
         return fn(*args, **kwargs)  # 同步执行，模拟写线程
 
