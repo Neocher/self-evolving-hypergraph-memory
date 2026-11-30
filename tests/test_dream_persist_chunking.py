@@ -121,3 +121,54 @@ class TestChunkDedup:
         created = dp._persist_entities(Store(), comms)
         assert created == 1, f"Alice 只应计一次，实际 {created}"
         assert calls == [("Alice", "o1")], f"只应链接第一个 occurrence，实际 {calls}"
+
+
+class TestChunkSizeBound:
+    """块大小上界：切块的意义是「短」，块太大等于没切。"""
+
+    def test_chunk_constant_is_small_enough(self):
+        """10 个社区一块 ≈ 生产实测的 1.5s 量级；再大就逼近 wait_timeout 了。
+
+        反面：若有人把它调到 200，单块会跑 30s+，外部写又回到等满 wait_timeout
+        变 503 的老路，而所有测试仍然全绿。这条断言就是为了挡住那种"优化"。
+        """
+        from core.dream_pipeline import _PERSIST_CHUNK_COMMUNITIES
+
+        assert _PERSIST_CHUNK_COMMUNITIES <= 50, (
+            f"_PERSIST_CHUNK_COMMUNITIES={_PERSIST_CHUNK_COMMUNITIES} 太大，"
+            "切块会失去意义（单块逼近 wait_timeout）"
+        )
+
+    def test_each_chunk_respects_constant(self):
+        """实际每块提交的社区数必须 ≤ 常量（防止 helper 里写错切片边界）。"""
+        from core.dream_pipeline import _PERSIST_CHUNK_COMMUNITIES
+
+        n = _PERSIST_CHUNK_COMMUNITIES * 2 + 7     # 覆盖「有余数」的最后一小块
+        comms = [
+            {"id": f"c{i}", "entity_links": [{"entity": f"E{i}", "occurrences": [f"o{i}"]}]}
+            for i in range(n)
+        ]
+
+        class Store:
+            def link_entity_to_episode(self, ent, occ):
+                return True
+
+        dp = _make_pipeline(queue=None)
+        orig = dp._persist_entities_chunk
+        sizes_holder = []
+
+        def spy(graphlite_store, chunk, seen):
+            sizes_holder.append(len(chunk))
+            return orig(graphlite_store, chunk, seen)
+
+        dp._persist_entities_chunk = spy
+        asyncio.run(dp._persist_entities_chunked(Store(), comms))
+
+        assert sizes_holder, "应至少提交一块"
+        assert max(sizes_holder) <= _PERSIST_CHUNK_COMMUNITIES, (
+            f"某块 {max(sizes_holder)} 个社区，超过常量 {_PERSIST_CHUNK_COMMUNITIES}"
+        )
+        assert sum(sizes_holder) == n, f"块数和应为 {n}，实际 {sum(sizes_holder)}"
+        assert sizes_holder[-1] == (n % _PERSIST_CHUNK_COMMUNITIES or _PERSIST_CHUNK_COMMUNITIES), (
+            f"最后一块应为余数块，实际 {sizes_holder[-1]}"
+        )
