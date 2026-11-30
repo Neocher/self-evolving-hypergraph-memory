@@ -23,15 +23,17 @@ import pytest
 from core.dream_pipeline import DreamPipeline
 from core.write_queue import WriteQueue
 
-# 规模按比例缩小：生产是 392 实体/61s。这里 60 实体 × 0.05s = 3s 总时长，
-# 切块粒度 20 → 3 块，单块 1s。阈值等比换算：
-#   正向（切块）应 ≤ 单块 1s + 调度余量 ≈ 1.5s
-#   反向（不切块）应 ≥ 2.0s（远大于单块，证明吃满了整段）
-_ENTITY_SLEEP = 0.05
+# 规模按比例缩小：生产是 392 实体/61s。这里 60 社区 × 7 实体 = 420 条实体链接，
+# 每条 0.005s → 总时长 ~2.1s；块粒度按实体数 150 → 3 块，单块 ~0.75s。
+# 【2026-11-30 门1】切块单位已从「社区数」改成「实体链接数」，故本 A/B 必须
+# 用实体规模（每社区 7 条）才能触发切块 —— 旧版 60 社区 × 1 实体 = 60 实体，
+# 未达 150 的实体上限，整段不切块，正向断言会失效。
+_ENTITY_SLEEP = 0.005
+_ENTITIES_PER_COMMUNITY = 7
 _N_COMMUNITIES = 60
 _CHUNK_EXPECT = 20          # 与 core.dream_pipeline._PERSIST_CHUNK_COMMUNITIES 保持一致
-_POSITIVE_MAX_WAIT = 1.5
-_NEGATIVE_MIN_WAIT = 2.0
+_POSITIVE_MAX_WAIT = 1.2    # ≈ 单块 0.75s + 调度余量
+_NEGATIVE_MIN_WAIT = 1.5    # 远大于单块，证明被整段 2.1s 占满
 
 
 class _FakeStore:
@@ -42,9 +44,15 @@ class _FakeStore:
         return True
 
 
-def _make_communities(n=_N_COMMUNITIES):
+def _make_communities(n=_N_COMMUNITIES, per_comm=_ENTITIES_PER_COMMUNITY):
     return [
-        {"id": f"c{i}", "entity_links": [{"entity": f"E{i}", "occurrences": [f"o{i}"]}]}
+        {
+            "id": f"c{i}",
+            "entity_links": [
+                {"entity": f"E{i}_{j}", "occurrences": [f"o{i}_{j}"]}
+                for j in range(per_comm)
+            ],
+        }
         for i in range(n)
     ]
 
@@ -82,7 +90,8 @@ async def _run(chunked: bool):
 def test_chunked_persist_does_not_block_external_write():
     """正向：切块后外部写最多等一个块，不被整段落库饿死。"""
     waited, created = asyncio.run(_run(chunked=True))
-    assert created == _N_COMMUNITIES, f"落库实体数应为 {_N_COMMUNITIES}，实际 {created}"
+    total = _N_COMMUNITIES * _ENTITIES_PER_COMMUNITY
+    assert created == total, f"落库实体数应为 {total}，实际 {created}"
     assert waited <= _POSITIVE_MAX_WAIT, (
         f"切块后外部写等待应 ≤ {_POSITIVE_MAX_WAIT}s（一个块），实际 {waited:.2f}s"
     )
@@ -95,7 +104,7 @@ def test_single_task_persist_blocks_external_write():
     说明测试本身失效了 —— 那比回归更危险。
     """
     waited, created = asyncio.run(_run(chunked=False))
-    assert created == _N_COMMUNITIES
+    assert created == _N_COMMUNITIES * _ENTITIES_PER_COMMUNITY
     assert waited >= _NEGATIVE_MIN_WAIT, (
         f"不切块时外部写应被饿 {_NEGATIVE_MIN_WAIT}s 以上，实际 {waited:.2f}s"
         "（若变小，说明单任务路径也变短了，本对照组失效，请重设阈值）"

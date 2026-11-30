@@ -166,6 +166,69 @@ class SSMDreamWrapper:
 # 注意：priority 只能重排 pending，无法抢占 in-flight，所以必须切块而非提优先级。
 _PERSIST_CHUNK_COMMUNITIES = 20
 
+# 【门1 2026-11-30 复查】切块的真实成本单位是**实体链接数**而非社区数：
+# 耗时全部落在 `for link in comm["entity_links"]` 的逐条落库上，而单个社区
+# 可能带几百个实体 → 只按 20 个社区一块切，仍可能一块几百次写、61s 原样复现。
+# 故再加实体数上限：累计 len(entity_links) 超过 _PERSIST_CHUNK_ENTITIES 就另起
+# 一块；单个社区自身超限时把它的 entity_links 切片，构造同 id 伪社区分别提交。
+#
+# 取值：生产实测 392 实体 ≈ 61s（≈0.156s/实体），故 150 实体 ≈ 23s/块 —— 这是
+# 「切块后单块不再占死 30s wait_timeout」的量级，但不等于「外部等待 < 5s」；
+# 若要严格 < 5s，用 env 收紧到 ~30（1 行配置，不动代码）：
+#   SHM_DREAM_PERSIST_CHUNK_ENTITIES=30
+_PERSIST_CHUNK_ENTITIES_DEFAULT = 150
+try:
+    _PERSIST_CHUNK_ENTITIES = max(
+        1, int(os.environ.get("SHM_DREAM_PERSIST_CHUNK_ENTITIES",
+                              _PERSIST_CHUNK_ENTITIES_DEFAULT)))
+except (TypeError, ValueError):
+    _PERSIST_CHUNK_ENTITIES = _PERSIST_CHUNK_ENTITIES_DEFAULT
+
+
+def _count_entity_links(communities: list[dict]) -> int:
+    """块内实体链接总数（块日志的 entities= 口径，也是切块的成本单位）。"""
+    return sum(len(c.get("entity_links") or []) for c in communities)
+
+
+def _split_entity_chunks(
+    communities: list[dict],
+    max_entities: int = _PERSIST_CHUNK_ENTITIES,
+    max_communities: int = _PERSIST_CHUNK_COMMUNITIES,
+) -> list[list[dict]]:
+    """按累计实体数切块（社区数上限作为次级界保留）。
+
+    语义保证：
+      · 每块 `_count_entity_links(chunk) <= max_entities` 且社区数 <= max_communities；
+      · 单个社区自身超过 max_entities 时，其 entity_links 被切成若干片，
+        每片包成一个 `dict(comm, entity_links=slice)` 的伪社区单独成块
+        （`_persist_entities_chunk` 只消费 entity_links，不读 id，故落库语义不变）；
+      · 不重排、不丢社区；去重仍由调用方跨块共享的 `seen` 负责。
+    """
+    chunks: list[list[dict]] = []
+    cur: list[dict] = []
+    cur_ents = 0
+
+    for comm in communities:
+        links = comm.get("entity_links") or []
+        if len(links) > max_entities:
+            # 偏斜社区：先把已累积的块冲刷掉，避免伪社区与之混块超出上限
+            if cur:
+                chunks.append(cur)
+                cur, cur_ents = [], 0
+            for i in range(0, len(links), max_entities):
+                chunks.append([{**comm, "entity_links": links[i:i + max_entities]}])
+            continue
+        if cur and (cur_ents + len(links) > max_entities
+                    or len(cur) >= max_communities):
+            chunks.append(cur)
+            cur, cur_ents = [], 0
+        cur.append(comm)
+        cur_ents += len(links)
+
+    if cur:
+        chunks.append(cur)
+    return chunks
+
 
 class DreamPipeline:
     """
@@ -1505,9 +1568,14 @@ Text:
             return 0
         seen: set[str] = set()
         created = 0
-        for i in range(0, len(communities), _PERSIST_CHUNK_COMMUNITIES):
-            created += self._persist_entities_chunk(
-                graphlite_store, communities[i:i + _PERSIST_CHUNK_COMMUNITIES], seen)
+        chunks = _split_entity_chunks(communities)
+        for i, chunk in enumerate(chunks, 1):
+            t0 = time.perf_counter()
+            created += self._persist_entities_chunk(graphlite_store, chunk, seen)
+            logger.info(
+                "Dream PERSIST entities chunk %d/%d: communities=%d entities=%d "
+                "duration=%.2fs", i, len(chunks), len(chunk),
+                _count_entity_links(chunk), time.perf_counter() - t0)
         if created:
             logger.info(
                 "Dream PERSIST: %d entities persisted (schema self-evolution)", created)
@@ -1525,8 +1593,9 @@ Text:
             return 0
         seen: set[str] = set()
         created = 0
-        for i in range(0, len(communities), _PERSIST_CHUNK_COMMUNITIES):
-            chunk = communities[i:i + _PERSIST_CHUNK_COMMUNITIES]
+        chunks = _split_entity_chunks(communities)
+        for i, chunk in enumerate(chunks, 1):
+            t0 = time.perf_counter()
             created += await self._persist_async(
                 self._persist_entities_chunk, graphlite_store, chunk, seen,
                 priority="low",
@@ -1534,6 +1603,10 @@ Text:
                 # 超时后失败重跑。
                 wait_timeout=120.0,
             )
+            logger.info(
+                "Dream PERSIST entities chunk %d/%d: communities=%d entities=%d "
+                "duration=%.2fs", i, len(chunks), len(chunk),
+                _count_entity_links(chunk), time.perf_counter() - t0)
         if created:
             logger.info(
                 "Dream PERSIST: %d entities persisted (chunked, schema self-evolution)",
