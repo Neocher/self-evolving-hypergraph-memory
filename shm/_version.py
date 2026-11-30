@@ -12,9 +12,10 @@ v6.25.1 (2026-11-30) PowerLaw-Tau:
     - 切块单位由「社区数」改为「实体链接数」— 耗时全在 `for link in
       entity_links` 的逐条落库，单社区可带几百实体，20 社区一块仍可能几百次写
       → 61s 单任务占死单写线程、外部写等满 wait_timeout 变 503 的老路原样复现。
-      新增 _PERSIST_CHUNK_ENTITIES（默认 150，env SHM_DREAM_PERSIST_CHUNK_ENTITIES
-      可配）+ _split_entity_chunks：单社区自身超限时把 entity_links 切片成同 id
-      伪社区分别成块；社区数上限降为次级界（<=50 断言保留）。
+      新增 _PERSIST_CHUNK_ENTITIES（默认 30，env SHM_DREAM_PERSIST_CHUNK_ENTITIES
+      可配；30 × 0.156s/实体 ≈ 4.7s，落在「外部 high 写等待 < 5s」判据内，
+      <=50 护栏断言防调大重新贴近 30s 死区）+ _split_entity_chunks：单社区自身
+      超限时把 entity_links 切片成同 id 伪社区分别成块；社区数上限降为次级界。
     - seen 跨块共享，同一实体仍只写一次（语义与不切块完全一致）。
     - 每块一行日志 `chunk i/n: communities=a entities=b duration=%.2fs`（实测）；
     - 既有 A/B 用例改实体规模（60 社区 × 7 实体）以真实触发切块。

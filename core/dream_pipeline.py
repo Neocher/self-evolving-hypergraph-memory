@@ -172,11 +172,12 @@ _PERSIST_CHUNK_COMMUNITIES = 20
 # 故再加实体数上限：累计 len(entity_links) 超过 _PERSIST_CHUNK_ENTITIES 就另起
 # 一块；单个社区自身超限时把它的 entity_links 切片，构造同 id 伪社区分别提交。
 #
-# 取值：生产实测 392 实体 ≈ 61s（≈0.156s/实体），故 150 实体 ≈ 23s/块 —— 这是
-# 「切块后单块不再占死 30s wait_timeout」的量级，但不等于「外部等待 < 5s」；
-# 若要严格 < 5s，用 env 收紧到 ~30（1 行配置，不动代码）：
-#   SHM_DREAM_PERSIST_CHUNK_ENTITIES=30
-_PERSIST_CHUNK_ENTITIES_DEFAULT = 150
+# 取值：生产实测 392 实体 ≈ 61s（≈0.156s/实体）。块长即「外部 high 写的最坏等待」
+# （块间才让路），所以默认取 **30**：30 × 0.156 ≈ 4.7s，落在「外部写等待 < 5s」
+# 判据内；150（≈23s）只是把 61s 的概率降低，仍贴着 30s wait_timeout 死区。
+# 想省任务数可调大（env 覆盖），代价是外部写等待等比变长：
+#   SHM_DREAM_PERSIST_CHUNK_ENTITIES=60   # ≈9.4s，仍 < 30s 但不再满足 <5s
+_PERSIST_CHUNK_ENTITIES_DEFAULT = 30
 try:
     _PERSIST_CHUNK_ENTITIES = max(
         1, int(os.environ.get("SHM_DREAM_PERSIST_CHUNK_ENTITIES",
