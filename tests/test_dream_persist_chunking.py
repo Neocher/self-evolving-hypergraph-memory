@@ -24,10 +24,10 @@ from core.dream_pipeline import DreamPipeline
 from core.write_queue import WriteQueue
 
 # 规模按比例缩小：生产是 392 实体/61s。这里 60 社区 × 7 实体 = 420 条实体链接，
-# 每条 0.005s → 总时长 ~2.1s；块粒度按实体数 150 → 3 块，单块 ~0.75s。
+# 每条 0.005s → 总时长 ~2.1s；按实体数 30/块 → 14 块，单块 ~0.15s。
 # 【2026-11-30 门1】切块单位已从「社区数」改成「实体链接数」，故本 A/B 必须
 # 用实体规模（每社区 7 条）才能触发切块 —— 旧版 60 社区 × 1 实体 = 60 实体，
-# 未达 150 的实体上限，整段不切块，正向断言会失效。
+# 块长按实体常量算都到不了 2 块，正向断言会失效。
 _ENTITY_SLEEP = 0.005
 _ENTITIES_PER_COMMUNITY = 7
 _N_COMMUNITIES = 60
@@ -148,6 +148,23 @@ class TestChunkSizeBound:
             "切块会失去意义（单块逼近 wait_timeout）"
         )
 
+    def test_entity_chunk_constant_is_small_enough(self):
+        """实体数常量必须留在「外部写等待 < 5s」区间内（护栏，防将来调大）。
+
+        块长 = 外部 high 写的最坏等待（块间才让路）。生产实测 ≈0.156s/实体：
+        30 × 0.156 ≈ 4.7s（满足 <5s）；50 × 0.156 ≈ 7.8s（上限）；再大就重新
+        逼近 30s wait_timeout 死区，等于把 61s 的故障概率降低而非修好。
+        要调大，先改这条断言并在 PR 里说明理由。
+        """
+        from core.dream_pipeline import _PERSIST_CHUNK_ENTITIES
+
+        # 0.156s/实体 × 50 ≈ 8s，再大就重新接近 30s 死区；要调大先改这条断言并说明理由
+        assert _PERSIST_CHUNK_ENTITIES <= 50, (
+            f"_PERSIST_CHUNK_ENTITIES={_PERSIST_CHUNK_ENTITIES} 太大："
+            f"{_PERSIST_CHUNK_ENTITIES} × 0.156s/实体 ≈ "
+            f"{_PERSIST_CHUNK_ENTITIES * 0.156:.1f}s/块，外部 high 写要等满这么久"
+        )
+
     def test_each_chunk_respects_constant(self):
         """实际每块提交的社区数必须 ≤ 常量（防止 helper 里写错切片边界）。"""
         from core.dream_pipeline import _PERSIST_CHUNK_COMMUNITIES
@@ -225,12 +242,18 @@ class TestEntityBasedChunking:
         created = asyncio.run(dp._persist_entities_chunked(Store(), [comm]))
 
         assert created == n_entities, f"300 实体应全部落库，实际 {created}"
-        assert len(chunk_entities) > 1, (
-            f"单社区 {n_entities} 实体必须切成多块，实际只有 {len(chunk_entities)} 块"
+        expected_chunks = -(-n_entities // _PERSIST_CHUNK_ENTITIES)   # ceil(300 / 常量)
+        assert len(chunk_entities) == expected_chunks, (
+            f"单社区 {n_entities} 实体应切成 {expected_chunks} 块"
+            f"（300 / {_PERSIST_CHUNK_ENTITIES}），实际 {len(chunk_entities)} 块"
             f"（块内实体数 {chunk_entities}）—— 说明偏斜社区没被切片"
         )
         assert max(chunk_entities) <= _PERSIST_CHUNK_ENTITIES, (
             f"某块 {max(chunk_entities)} 个实体，超过常量 {_PERSIST_CHUNK_ENTITIES}"
+        )
+        assert chunk_entities[-1] == (
+            n_entities % _PERSIST_CHUNK_ENTITIES or _PERSIST_CHUNK_ENTITIES), (
+            f"最后一块应为余数块，实际 {chunk_entities[-1]}（各块 {chunk_entities}）"
         )
         assert sum(chunk_entities) == n_entities, (
             f"各块实体数之和应为 {n_entities}，实际 {sum(chunk_entities)}"
@@ -291,8 +314,9 @@ class TestCrossChunkDedup:
     def test_same_entity_across_two_chunks_written_once(self):
         from core.dream_pipeline import _PERSIST_CHUNK_ENTITIES
 
-        # 两个社区各 100 实体 > 150 上限 → 必然落在两块，Shared 横跨两块
-        per_comm = 100
+        # 两个社区各 = 常量个实体（不触发偏斜分支），合起来超上限 → 必然落在两块，
+        # Shared 横跨两块
+        per_comm = _PERSIST_CHUNK_ENTITIES
         comm_a = {
             "id": "cA",
             "entity_links": [{"entity": "Shared", "occurrences": ["occA"]}]
@@ -337,7 +361,7 @@ class TestChunkLog:
             "id": "log-comm",
             "entity_links": [
                 {"entity": f"L{i}", "occurrences": [f"ol{i}"]}
-                for i in range(_PERSIST_CHUNK_ENTITIES + 10)
+                for i in range(_PERSIST_CHUNK_ENTITIES * 10)
             ],
         }
 
@@ -359,7 +383,12 @@ class TestChunkLog:
         )
         first = hits[0]
         assert first.group(3) == "1", f"首块社区数应为 1，实际 {first.group(3)}"
-        assert int(first.group(4)) <= _PERSIST_CHUNK_ENTITIES, (
-            f"日志里 entities={first.group(4)} 超过常量"
+        assert len(hits) == 10, f"{_PERSIST_CHUNK_ENTITIES * 10} 实体应切成 10 块，实际 {len(hits)}"
+        assert int(first.group(2)) == 10, f"日志 n 应为 10，实际 {first.group(2)}"
+        assert int(first.group(4)) == _PERSIST_CHUNK_ENTITIES, (
+            f"满块 entities 应等于常量 {_PERSIST_CHUNK_ENTITIES}，实际 {first.group(4)}"
+        )
+        assert all(int(m.group(4)) <= _PERSIST_CHUNK_ENTITIES for m in hits), (
+            f"日志里存在超过常量 {_PERSIST_CHUNK_ENTITIES} 的块：{hits}"
         )
         assert float(first.group(5)) >= 0.0
