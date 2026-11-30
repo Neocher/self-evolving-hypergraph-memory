@@ -65,6 +65,7 @@ import queue
 import sys
 import threading
 import time
+from collections import deque
 from concurrent.futures import Future
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
@@ -167,6 +168,11 @@ class WriteQueue:
         # 每该间隔调用一次（测试可调小）。默认 30s，远小于 stuck_timeout 下限
         # 60s → 长写期间 _last_activity 持续新鲜，看门狗不误报。
         self._heartbeat_interval: float = 30.0
+        # 【2026-11-30 可观测】写队列拒绝计数（供 /health 回答「为什么写不进去」）。
+        self._stats_lock = threading.Lock()
+        self._rejected_times: "deque[float]" = deque(maxlen=4096)
+        self._timeouts_total: int = 0
+        self._full_total: int = 0
 
     # ─── 事件循环侧：唯一入口 ───────────────────────────
 
@@ -176,6 +182,7 @@ class WriteQueue:
         *args,
         priority: str = "normal",
         heartbeat_fn: Optional[Callable[[], None]] = None,
+        wait_timeout: Optional[float] = None,
         **kwargs,
     ) -> Any:
         """入队并等待写线程完成，返回 fn 的结果。
@@ -194,6 +201,11 @@ class WriteQueue:
           也不注入 fn 的 kwargs——fn 无需接受该参数）。当前梦境 auto-apply 用它
           每 30s touch，长写（10-17 分钟）期间 _last_activity 保持新鲜，看门狗
           不误报 CRITICAL。None 则无心跳。
+        - wait_timeout: 本次调用的等待上限覆盖（秒）。None → 用队列级
+          self._wait_timeout（默认 30s）。语义：**不同优先级的写本来就该有不同
+          耐心** —— 外部 high 写拿不到槽就该快速失败让调用方知道；dream 内部
+          low 长任务可以显式给更长窗口，因为它不急、失败要重跑。
+          只影响本次等待，不改变队列配置。
         """
         if self._closed:
             raise WriteQueueClosedError("write queue closed")
@@ -212,6 +224,7 @@ class WriteQueue:
         # 仅在 qsize==maxsize 时经 put_nowait 背压）。准入闸在重入检查之后——
         # 写线程内重入直接同步执行，不入队。
         if priority != "high" and self._q.qsize() >= self._low_max:
+            self._record_reject("full")
             raise WriteQueueFullError(
                 f"write queue low-priority gate ({self._q.qsize()}/{self._low_max} "
                 f"pending, high reserved)"
@@ -221,6 +234,7 @@ class WriteQueue:
                 (0 if priority == "high" else 1, next(self._seq), task)
             )
         except queue.Full:
+            self._record_reject("full")
             raise WriteQueueFullError(
                 f"write queue full ({self._q.qsize()}/{self._q.maxsize} pending)"
             )
@@ -232,11 +246,15 @@ class WriteQueue:
         # future**（否则写线程迟到 set_result 抛 InvalidStateError，迟到完成语义
         # 被破坏）。超时只影响本请求，其他请求不受影响。
         try:
+            effective_timeout = (
+                self._wait_timeout if wait_timeout is None else float(wait_timeout)
+            )
             result = await asyncio.wait_for(
                 asyncio.shield(asyncio.wrap_future(fut)),
-                timeout=self._wait_timeout,
+                timeout=effective_timeout,
             )
         except asyncio.TimeoutError:
+            self._record_reject("timeout")
             # 【F6】看门狗增强：连续 3 次超时且**持续**疑似卡死（worker 无响应——
             # 心跳超时 + 队列积压，线程存活或已死亡均覆盖）→ critical 告警建议
             # 人工重启。不自动重启。M1 观察窗：须 stuck 状态持续超过
@@ -428,6 +446,23 @@ class WriteQueue:
         """已入队未完成的任务数（近似值）。"""
         return self._q.qsize()
 
+    def _record_reject(self, kind: str) -> None:
+        """记录一次背压拒绝。kind ∈ {"timeout","full"}。只计数不记日志。"""
+        now = time.monotonic()
+        with self._stats_lock:
+            self._rejected_times.append(now)
+            if kind == "timeout":
+                self._timeouts_total += 1
+            else:
+                self._full_total += 1
+
+    @property
+    def rejected_1m(self) -> int:
+        """最近 60 秒内的拒绝次数（滑动窗口，读取时过滤）。"""
+        cutoff = time.monotonic() - 60.0
+        with self._stats_lock:
+            return sum(1 for t in self._rejected_times if t >= cutoff)
+
     @property
     def max_pending(self) -> int:
         return self._q.maxsize
@@ -463,6 +498,11 @@ class WriteQueue:
             "depth": self._q.qsize(),
             "current_task": task_repr,
             "stack": stack,
+            "capacity": int(self._q.maxsize),
+            "low_max": int(self._low_max),
+            "rejected_1m": self.rejected_1m,
+            "timeouts_total": int(self._timeouts_total),
+            "full_total": int(self._full_total),
         }
 
     # ─── 优雅关闭 ──────────────────────────────────────

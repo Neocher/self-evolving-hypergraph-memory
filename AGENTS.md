@@ -36,6 +36,11 @@ SHM v6.2.x — 自演化超图记忆系统。Python 3.11+, FastAPI, OverGraph（
 - **单测直调内部方法绕过生产链路**：必须走公共入口（retrieve()/endpoint），不能直调被 mock 的内部方法。案例：BM25 测试直调 `_bm25_search` 绕过 `_normalize_query`，生产召回为空。
 - **mock 内置类假绿**：mock 内置 `ConnectionError` 全绿，生产是死代码——用真实 SDK 异常。
 - **先验证验证者**：复验脚本自身分类/参数可能写错（硬编码 ontology_type 实际是 event_date）。走生产入口自动分类再断言。
+- **测试替身（鸭子类型）约定**：
+  - 替身的方法签名必须与真实实现**逐字一致**，内部参数全部**具名**。
+  - 不允许 `**kwargs` + `pop(...)` 的写法：那等于对签名漂移免疫，加参数时替身照吞、测试照绿、生产照炸（2026-11-30 `WriteQueue.submit(wait_timeout=)` 就踩过）。
+  - 剩余 `**kwargs` 必须为空，用 `assert not kwargs` 当场炸，并打印未知参数名。
+  - 业务函数调用只转发它自己该收的位置参数（`fn(*args)`），内部参数一律不透传。
 
 ## 审计要求（Codex 视角）
 
