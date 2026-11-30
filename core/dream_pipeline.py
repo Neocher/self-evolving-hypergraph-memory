@@ -461,7 +461,8 @@ class DreamPipeline:
                     persist_degraded = True
                     logger.error(
                         "Dream %s: candidate-mode entity persist partial failure "
-                        "(degraded, next dream repairs): %s", dream_id, persist_exc)
+                        "(degraded, next dream repairs): %s: %s",
+                        dream_id, type(persist_exc).__name__, persist_exc)
         elif graphlite_store is not None:
             # 直接模式（原行为）：直接修改生产数据
             # 【H5】GraphLite 无跨语句事务（TransactionManager 的 rollback 仅做
@@ -1464,8 +1465,8 @@ Text:
                 self._persist_atomic_facts, graphlite_store, communities)
         except Exception as persist_exc:
             persist_degraded = True
-            logger.error("Dream %s: PERSIST partial failure (degraded, next dream repairs): %s",
-                         dream_id, persist_exc)
+            logger.error("Dream %s: PERSIST partial failure (degraded, next dream repairs): %s: %s",
+                         dream_id, type(persist_exc).__name__, persist_exc)
         return persist_created, persist_deleted, all_removed_ids, persist_degraded
 
     def _persist_entities_chunk(

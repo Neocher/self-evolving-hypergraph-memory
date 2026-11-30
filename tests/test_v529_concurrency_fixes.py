@@ -70,12 +70,17 @@ class _RecordingQueue:
     def __init__(self):
         self.calls: list[str] = []
 
-    async def submit(self, fn, *args, **kwargs):
-        # 【v5.40】与真实 WriteQueue 一致：priority 是队列参数，不传给 fn
-        kwargs.pop("priority", None)
-        kwargs.pop("wait_timeout", None)   # 与真实 WriteQueue 一致：队列参数不传给 fn
+    async def submit(self, fn, *args, priority="normal", heartbeat_fn=None,
+                     wait_timeout=None, **kwargs):
+        """与真 WriteQueue.submit 同签名：内部参数全部具名，剩下的 **kwargs 必须为空。
+
+        【2026-11-30】此前用 `**kwargs` + `pop()`，等于对签名漂移免疫——加参数时
+        替身照吞、测试照绿、生产照炸。现在的闸门是：任何未知关键字当场 AssertionError。
+        同时 fn(*args) 不转发任何内部参数，从形状上保证队列参数不会漏进业务函数。
+        """
+        assert not kwargs, f"submit 收到未知关键字参数: {sorted(kwargs)} —— 真 WriteQueue 没有它们"
         self.calls.append(fn.__name__)
-        return fn(*args, **kwargs)  # 同步执行，模拟写线程
+        return fn(*args)  # 同步执行，模拟写线程
 
 
 def _extract_ids(rows) -> set:
