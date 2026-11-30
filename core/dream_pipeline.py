@@ -1529,6 +1529,9 @@ Text:
             created += await self._persist_async(
                 self._persist_entities_chunk, graphlite_store, chunk, seen,
                 priority="low",
+                # dream 落库不急：给更长等待窗口（逐次覆盖），等久一点好过
+                # 超时后失败重跑。
+                wait_timeout=120.0,
             )
         if created:
             logger.info(
@@ -1786,11 +1789,19 @@ Text:
 
     # ─── 【FIX】GraphLite持久化方法 ──────────────────────────────
 
-    async def _persist_async(self, fn, *args, priority: str = "normal", **kwargs):
+    async def _persist_async(
+        self, fn, *args, priority: str = "normal",
+        wait_timeout: Optional[float] = None, **kwargs,
+    ):
         """PERSIST 写入串行化：有 write_queue 时经单写线程 submit（priority 透传），
-        否则回退 to_thread（priority 不参与 to_thread 调用）。"""
+        否则回退 to_thread（priority/wait_timeout 不参与 to_thread 调用）。
+
+        wait_timeout 为逐次等待上限覆盖（None → 用队列默认）；显式参数而非
+        **kwargs，确保它不会误传给 fn（fallback to_thread 路径）。"""
         if self._write_queue is not None:
-            return await self._write_queue.submit(fn, *args, priority=priority, **kwargs)
+            return await self._write_queue.submit(
+                fn, *args, priority=priority, wait_timeout=wait_timeout, **kwargs
+            )
         return await asyncio.to_thread(fn, *args, **kwargs)
 
     def _persist_communities(self, graphlite_store, communities: list[dict], dream_id: str) -> int:

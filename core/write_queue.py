@@ -182,6 +182,7 @@ class WriteQueue:
         *args,
         priority: str = "normal",
         heartbeat_fn: Optional[Callable[[], None]] = None,
+        wait_timeout: Optional[float] = None,
         **kwargs,
     ) -> Any:
         """入队并等待写线程完成，返回 fn 的结果。
@@ -200,6 +201,11 @@ class WriteQueue:
           也不注入 fn 的 kwargs——fn 无需接受该参数）。当前梦境 auto-apply 用它
           每 30s touch，长写（10-17 分钟）期间 _last_activity 保持新鲜，看门狗
           不误报 CRITICAL。None 则无心跳。
+        - wait_timeout: 本次调用的等待上限覆盖（秒）。None → 用队列级
+          self._wait_timeout（默认 30s）。语义：**不同优先级的写本来就该有不同
+          耐心** —— 外部 high 写拿不到槽就该快速失败让调用方知道；dream 内部
+          low 长任务可以显式给更长窗口，因为它不急、失败要重跑。
+          只影响本次等待，不改变队列配置。
         """
         if self._closed:
             raise WriteQueueClosedError("write queue closed")
@@ -240,9 +246,12 @@ class WriteQueue:
         # future**（否则写线程迟到 set_result 抛 InvalidStateError，迟到完成语义
         # 被破坏）。超时只影响本请求，其他请求不受影响。
         try:
+            effective_timeout = (
+                self._wait_timeout if wait_timeout is None else float(wait_timeout)
+            )
             result = await asyncio.wait_for(
                 asyncio.shield(asyncio.wrap_future(fut)),
-                timeout=self._wait_timeout,
+                timeout=effective_timeout,
             )
         except asyncio.TimeoutError:
             self._record_reject("timeout")

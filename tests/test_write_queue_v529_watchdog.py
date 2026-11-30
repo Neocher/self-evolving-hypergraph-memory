@@ -457,28 +457,56 @@ class TestSubmitTimeoutPath:
             release.wait(5)
 
         async def run():
-            # 占住写线程的 blocker 自身也走 submit：先给它一个远大于其执行时长
-            # 的等待窗口，否则它自己的 submit 会先超时、污染 timeouts_total
-            # （且 release 后 await blocker_task 会抛回那个 TimeoutError）。
-            q._wait_timeout = 5.0
+            # 占住写线程的 blocker 自身也走 submit：逐次给一个远大于其执行时长
+            # 的等待窗口（wait_timeout 覆盖），否则它自己的 submit 会先超时、
+            # 污染 timeouts_total（且 release 后 await blocker_task 会抛回那个
+            # TimeoutError）。
             # 先塞一个长任务占住唯一的写线程
-            blocker_task = asyncio.create_task(q.submit(blocker))
+            blocker_task = asyncio.create_task(q.submit(blocker, wait_timeout=5.0))
             # 等它真的开始执行
             while q.diagnose()["current_task"] == "none":
                 await asyncio.sleep(0.01)
             assert entered.is_set()
 
-            # 恢复短超时：此刻写线程被占，下一次 submit 必然在 wait_timeout
-            # 内拿不到执行机会 → TimeoutError。
-            q._wait_timeout = 0.05
-            # 再提交一个 —— 写线程被占，必然超时
+            # 此刻写线程被占，下一次提交用逐次短耐心覆盖 → 必然拿不到执行机会
+            # → TimeoutError（队列仍保持 wait_timeout=0.05 的构造不变）。
             with pytest.raises(asyncio.TimeoutError):
-                await q.submit(lambda: "never-runs", priority="high")
+                await q.submit(lambda: "never-runs", priority="high", wait_timeout=0.05)
 
             # 超时必须被计数（/health 的 rejected_1m 靠它）
             d = q.diagnose()
             assert d["timeouts_total"] == 1, d
             assert d["rejected_1m"] >= 1, d
+
+            release.set()
+            await blocker_task
+
+        try:
+            asyncio.run(run())
+        finally:
+            release.set()
+            q.shutdown()
+
+    def test_per_call_wait_timeout_override_takes_effect(self):
+        """逐次 wait_timeout 覆盖：同一队列，长/短耐心各按自己的值生效。"""
+        q = WriteQueue(max_pending=5, wait_timeout=0.05)   # 队列默认很短
+        release = threading.Event()
+
+        def blocker():
+            release.wait(5)
+
+        async def run():
+            # blocker 用显式长耐心 → 不该超时
+            blocker_task = asyncio.create_task(q.submit(blocker, wait_timeout=5.0))
+            while q.diagnose()["current_task"] == "none":
+                await asyncio.sleep(0.01)
+
+            # 这次用显式短耐心 → 必须超时
+            with pytest.raises(asyncio.TimeoutError):
+                await q.submit(lambda: None, priority="high", wait_timeout=0.05)
+
+            # 计数器只该记 1 次（blocker 那次没超时）
+            assert q.diagnose()["timeouts_total"] == 1
 
             release.set()
             await blocker_task
