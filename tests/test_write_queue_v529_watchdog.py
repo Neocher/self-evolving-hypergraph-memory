@@ -396,7 +396,13 @@ class TestM1Diagnose:
     def test_diagnose_inflight_task(self):
         """在途任务 → current_task 含 repr（写线程设置 _current_task 快照）。"""
         import threading
-        q = WriteQueue(max_pending=5, wait_timeout=0.05)
+        # wait_timeout 必须远大于本测试的观测耗时：本用例想验的是「在途任务时
+        # diagnose 能拿到 current_task 快照」，与超时无关。原先 0.05s 会与
+        # release.set() 赛跑——只要 create_task→to_thread→diagnose→release.set
+        # 超过 50ms，submit 就先超时，await task 抛 TimeoutError，用例随机变红。
+        # 2026-11-30 实测：全量跑时该路径因前面的用例占 CPU 而越过 50ms，
+        # 造成 flaky。断言逻辑完全不变，只是去掉这个无关的竞争。
+        q = WriteQueue(max_pending=5, wait_timeout=5.0)
         entered = threading.Event()
         release = threading.Event()
         try:
