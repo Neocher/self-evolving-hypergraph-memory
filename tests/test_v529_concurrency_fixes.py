@@ -191,12 +191,14 @@ class TestF2PersistWriteQueue:
             candidate_store=None,
         ))
 
+        # 【2026-11-30 切块】实体落库改为 _persist_entities_chunk（每块一个 low 任务）；
+        # 本用例 nodes=[] → 无社区 → 恰 1 块，故列表里只出现一次。
         assert q.calls == [
             "_persist_prune",
             "_persist_one_community",
             "_persist_merge",
             "_persist_hyperedges",
-            "_persist_entities",
+            "_persist_entities_chunk",
             "_persist_schema_evolution",
             "_persist_atomic_facts",
         ], f"write_queue 提交顺序/集合不符: {q.calls}"
@@ -229,7 +231,9 @@ class TestF2PersistWriteQueue:
             candidate_store=candidate_store,
         ))
 
-        assert "_persist_entities" in q.calls, q.calls
+        # 【2026-11-30 切块】实体落库按社区切块提交 _persist_entities_chunk；
+        # 断言「至少提交过一次」，不绑死块数（块数随社区数变化）。
+        assert "_persist_entities_chunk" in q.calls, q.calls
         assert "_persist_schema_evolution" in q.calls, q.calls
         # 破坏性操作不因候选模式提前执行（仍经 apply 人工放行）
         assert "_persist_prune" not in q.calls, q.calls
