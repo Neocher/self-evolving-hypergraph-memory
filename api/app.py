@@ -827,7 +827,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
     configure_logging()
     app.state.config = load_settings()
     app.state.logger = logger
-    logger.info("SHM v4.0 starting up", config_path=str(get_settings().graphlite.database_path))
+    logger.info("SHM v%s starting up", __version__,
+                config_path=str(get_settings().overgraph.database_path))
 
     # 注册 SIGTERM/SIGINT 处理器（最早注册，避免启动期信号被默认终止）
     _register_signal_handlers(asyncio.get_running_loop())
@@ -1070,14 +1071,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
             logger.exception("WriteQueue drain failed (non-fatal)")
     if svc.graph_store:
         svc.graph_store.close()
-    logger.info("SHM v4.0 shutting down")
+    logger.info("SHM v%s shutting down", __version__)
 
 
 def create_app() -> FastAPI:
     """创建 FastAPI 应用实例"""
     app = FastAPI(
-        title="SHM v4.0 — 自演化超图记忆系统",
-        version="0.1.0",
+        title="SHM — 自演化超图记忆系统",
+        version=__version__,
         lifespan=lifespan,
     )
 
@@ -1100,9 +1101,19 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def limit_body_size(request: Request, call_next):
         content_length = request.headers.get("content-length")
-        if content_length and int(content_length) > max_body:
-            return JSONResponse(status_code=413, content={"error": "request_too_large",
-                "detail": f"Max body size: {max_body} bytes"})
+        if content_length:
+            # 非整数 / 负数 Content-Length → 400，不抛 ValueError → 500
+            try:
+                length = int(content_length)
+            except ValueError:
+                return JSONResponse(status_code=400, content={"error": "bad_request",
+                    "detail": f"Invalid Content-Length: {content_length!r}"})
+            if length < 0:
+                return JSONResponse(status_code=400, content={"error": "bad_request",
+                    "detail": f"Invalid Content-Length: {content_length!r}"})
+            if length > max_body:
+                return JSONResponse(status_code=413, content={"error": "request_too_large",
+                    "detail": f"Max body size: {max_body} bytes"})
         return await call_next(request)
 
     # 认证 + 速率限制（在 observe_request 之前）

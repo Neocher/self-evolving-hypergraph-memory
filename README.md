@@ -90,7 +90,7 @@ git clone https://github.com/Neocher/self-evolving-hypergraph-memory.git
 cd self-evolving-hypergraph-memory
 
 pip install -r requirements.txt
-python -m api.app                # HTTP REST :8000
+python3 run_server.py            # HTTP REST :8000
 python -m gateway.mcp_server     # MCP stdio :8002
 python -m gateway.a2a_server     # A2A HTTP :8001
 python -m gateway.cli health     # CLI
