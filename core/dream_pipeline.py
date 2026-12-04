@@ -182,6 +182,77 @@ class SSMDreamWrapper:
         return adjusted, self._state
 
 
+# 【2026-11-30 写队列 503 根因】PERSIST 实体落库切块粒度。
+# 不切块时单任务处理 392 个实体耗时 61s，独占单写线程 → 期间所有外部写等满
+# wait_timeout=30s 变 503。切块后写线程在块间有机会排空 high 优先级队列。
+# 注意：priority 只能重排 pending，无法抢占 in-flight，所以必须切块而非提优先级。
+_PERSIST_CHUNK_COMMUNITIES = 20
+
+# 【门1 2026-11-30 复查】切块的真实成本单位是**实体链接数**而非社区数：
+# 耗时全部落在 `for link in comm["entity_links"]` 的逐条落库上，而单个社区
+# 可能带几百个实体 → 只按 20 个社区一块切，仍可能一块几百次写、61s 原样复现。
+# 故再加实体数上限：累计 len(entity_links) 超过 _PERSIST_CHUNK_ENTITIES 就另起
+# 一块；单个社区自身超限时把它的 entity_links 切片，构造同 id 伪社区分别提交。
+#
+# 取值：生产实测 392 实体 ≈ 61s（≈0.156s/实体）。块长即「外部 high 写的最坏等待」
+# （块间才让路），所以默认取 **30**：30 × 0.156 ≈ 4.7s，落在「外部写等待 < 5s」
+# 判据内；150（≈23s）只是把 61s 的概率降低，仍贴着 30s wait_timeout 死区。
+# 想省任务数可调大（env 覆盖），代价是外部写等待等比变长：
+#   SHM_DREAM_PERSIST_CHUNK_ENTITIES=60   # ≈9.4s，仍 < 30s 但不再满足 <5s
+_PERSIST_CHUNK_ENTITIES_DEFAULT = 30
+try:
+    _PERSIST_CHUNK_ENTITIES = max(
+        1, int(os.environ.get("SHM_DREAM_PERSIST_CHUNK_ENTITIES",
+                              _PERSIST_CHUNK_ENTITIES_DEFAULT)))
+except (TypeError, ValueError):
+    _PERSIST_CHUNK_ENTITIES = _PERSIST_CHUNK_ENTITIES_DEFAULT
+
+
+def _count_entity_links(communities: list[dict]) -> int:
+    """块内实体链接总数（块日志的 entities= 口径，也是切块的成本单位）。"""
+    return sum(len(c.get("entity_links") or []) for c in communities)
+
+
+def _split_entity_chunks(
+    communities: list[dict],
+    max_entities: int = _PERSIST_CHUNK_ENTITIES,
+    max_communities: int = _PERSIST_CHUNK_COMMUNITIES,
+) -> list[list[dict]]:
+    """按累计实体数切块（社区数上限作为次级界保留）。
+
+    语义保证：
+      · 每块 `_count_entity_links(chunk) <= max_entities` 且社区数 <= max_communities；
+      · 单个社区自身超过 max_entities 时，其 entity_links 被切成若干片，
+        每片包成一个 `dict(comm, entity_links=slice)` 的伪社区单独成块
+        （`_persist_entities_chunk` 只消费 entity_links，不读 id，故落库语义不变）；
+      · 不重排、不丢社区；去重仍由调用方跨块共享的 `seen` 负责。
+    """
+    chunks: list[list[dict]] = []
+    cur: list[dict] = []
+    cur_ents = 0
+
+    for comm in communities:
+        links = comm.get("entity_links") or []
+        if len(links) > max_entities:
+            # 偏斜社区：先把已累积的块冲刷掉，避免伪社区与之混块超出上限
+            if cur:
+                chunks.append(cur)
+                cur, cur_ents = [], 0
+            for i in range(0, len(links), max_entities):
+                chunks.append([{**comm, "entity_links": links[i:i + max_entities]}])
+            continue
+        if cur and (cur_ents + len(links) > max_entities
+                    or len(cur) >= max_communities):
+            chunks.append(cur)
+            cur, cur_ents = [], 0
+        cur.append(comm)
+        cur_ents += len(links)
+
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
 class DreamPipeline:
     """
     梦境八步管道。
@@ -481,8 +552,7 @@ class DreamPipeline:
             # 这里经写队列串行（_persist_async），候选保存不受影响。
             if graphlite_store is not None:
                 try:
-                    await self._persist_async(
-                        self._persist_entities, graphlite_store, communities)
+                    await self._persist_entities_chunked(graphlite_store, communities)
                     await self._persist_async(
                         self._persist_schema_evolution, graphlite_store, communities)
                     await self._persist_async(
@@ -491,7 +561,8 @@ class DreamPipeline:
                     persist_degraded = True
                     logger.error(
                         "Dream %s: candidate-mode entity persist partial failure "
-                        "(degraded, next dream repairs): %s", dream_id, persist_exc)
+                        "(degraded, next dream repairs): %s: %s",
+                        dream_id, type(persist_exc).__name__, persist_exc)
         elif graphlite_store is not None:
             # 直接模式（原行为）：直接修改生产数据
             # 【H5】GraphLite 无跨语句事务（TransactionManager 的 rollback 仅做
@@ -1487,29 +1558,22 @@ Text:
                     graphlite_store, member_sets)
             await self._persist_async(
                 self._persist_hyperedges, graphlite_store, communities, dream_id)
-            await self._persist_async(
-                self._persist_entities, graphlite_store, communities)
+            await self._persist_entities_chunked(graphlite_store, communities)
             await self._persist_async(
                 self._persist_schema_evolution, graphlite_store, communities)
             await self._persist_async(
                 self._persist_atomic_facts, graphlite_store, communities)
         except Exception as persist_exc:
             persist_degraded = True
-            logger.error("Dream %s: PERSIST partial failure (degraded, next dream repairs): %s",
-                         dream_id, persist_exc)
+            logger.error("Dream %s: PERSIST partial failure (degraded, next dream repairs): %s: %s",
+                         dream_id, type(persist_exc).__name__, persist_exc)
         return persist_created, persist_deleted, all_removed_ids, persist_degraded
 
-    def _persist_entities(self, graphlite_store, communities: list[dict]) -> int:
-        """Schema 自演化（P0-①）：community.entity_links → EntityNode + MENTIONS 边落库。
-
-        消费 _entity_linking_step 产出的实体链接（entity → occurrences 节点 id），
-        逐实体幂等创建 EntityNode 并连 MENTIONS 边（store 侧幂等去重）。
-        失败不阻塞（沿用 PERSIST degraded 语义，下次梦境自愈）。
-        """
+    def _persist_entities_chunk(
+        self, graphlite_store, communities: list[dict], seen: set[str]
+    ) -> int:
+        """单块实体落库（幂等）。`seen` 由调用方跨块共享，防同一实体在多个社区重复写。"""
         created = 0
-        if graphlite_store is None or not hasattr(graphlite_store, "link_entity_to_episode"):
-            return 0
-        seen: set[str] = set()
         for comm in communities:
             for link in comm.get("entity_links") or []:
                 ent = (link.get("entity") or "").strip()
@@ -1529,8 +1593,61 @@ Text:
                             "entity=%s occ=%s: %s", ent, occ, e)
                 if ok:
                     created += 1
+        return created
+
+    def _persist_entities(self, graphlite_store, communities: list[dict]) -> int:
+        """Schema 自演化（P0-①）同步版本：按块串行落库。
+
+        保持原签名供测试/同步调用方使用；生产路径请用 _persist_entities_chunked
+        （经写队列、low 优先级、块间让路），否则会独占写线程造成外部写 503。
+        """
+        if graphlite_store is None or not hasattr(graphlite_store, "link_entity_to_episode"):
+            return 0
+        seen: set[str] = set()
+        created = 0
+        chunks = _split_entity_chunks(communities)
+        for i, chunk in enumerate(chunks, 1):
+            t0 = time.perf_counter()
+            created += self._persist_entities_chunk(graphlite_store, chunk, seen)
+            logger.info(
+                "Dream PERSIST entities chunk %d/%d: communities=%d entities=%d "
+                "duration=%.2fs", i, len(chunks), len(chunk),
+                _count_entity_links(chunk), time.perf_counter() - t0)
         if created:
-            logger.info("Dream PERSIST: %d entities persisted (schema self-evolution)", created)
+            logger.info(
+                "Dream PERSIST: %d entities persisted (schema self-evolution)", created)
+        return created
+
+    async def _persist_entities_chunked(
+        self, graphlite_store, communities: list[dict]
+    ) -> int:
+        """经写队列按块落库，每块一个 priority="low" 任务（2026-11-30 503 根因修复）。
+
+        块与块之间 await 完成，写线程因此有机会先排空 high 优先级的外部写。
+        `seen` 跨块共享，语义与不切块时完全一致（同一实体只写一次）。
+        """
+        if graphlite_store is None or not hasattr(graphlite_store, "link_entity_to_episode"):
+            return 0
+        seen: set[str] = set()
+        created = 0
+        chunks = _split_entity_chunks(communities)
+        for i, chunk in enumerate(chunks, 1):
+            t0 = time.perf_counter()
+            created += await self._persist_async(
+                self._persist_entities_chunk, graphlite_store, chunk, seen,
+                priority="low",
+                # dream 落库不急：给更长等待窗口（逐次覆盖），等久一点好过
+                # 超时后失败重跑。
+                wait_timeout=120.0,
+            )
+            logger.info(
+                "Dream PERSIST entities chunk %d/%d: communities=%d entities=%d "
+                "duration=%.2fs", i, len(chunks), len(chunk),
+                _count_entity_links(chunk), time.perf_counter() - t0)
+        if created:
+            logger.info(
+                "Dream PERSIST: %d entities persisted (chunked, schema self-evolution)",
+                created)
         return created
 
     # ─── AtomicFact 事实级中间层（P0-③）─────────────
@@ -1938,11 +2055,22 @@ Text:
 
     # ─── 【FIX】GraphLite持久化方法 ──────────────────────────────
 
-    async def _persist_async(self, fn, *args, priority: str = "normal", **kwargs):
+    async def _persist_async(
+        self, fn, *args, priority: str = "normal",
+        wait_timeout: Optional[float] = None, **kwargs,
+    ):
         """PERSIST 写入串行化：有 write_queue 时经单写线程 submit（priority 透传），
-        否则回退 to_thread（priority 不参与 to_thread 调用）。"""
+        否则回退 to_thread（priority/wait_timeout 不参与 to_thread 调用）。
+
+        wait_timeout 为逐次等待上限覆盖（None → 用队列默认）；显式参数而非
+        **kwargs，确保它不会误传给 fn（fallback to_thread 路径）。"""
         if self._write_queue is not None:
-            return await self._write_queue.submit(fn, *args, priority=priority, **kwargs)
+            # wait_timeout 仅在需要覆盖时透传：None 时保持改造前的调用形状，
+            # 鸭子类型队列替身（_RecordingQueue/SelfEvolving 等）不受新关键字影响。
+            extra = {} if wait_timeout is None else {"wait_timeout": wait_timeout}
+            return await self._write_queue.submit(
+                fn, *args, priority=priority, **extra, **kwargs
+            )
         return await asyncio.to_thread(fn, *args, **kwargs)
 
     def _persist_communities(self, graphlite_store, communities: list[dict], dream_id: str) -> int:

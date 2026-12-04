@@ -1,6 +1,7 @@
 # SHM — Self-evolving Hypergraph Memory
 
 **v6.28.0** | *8 unique capabilities · 5 protocol interfaces · 3 cognitive engines*
+ | *8 unique capabilities · 5 protocol interfaces · 3 cognitive engines*
 
 > Memory that learns, consolidates, and evolves — like the brain.
 >

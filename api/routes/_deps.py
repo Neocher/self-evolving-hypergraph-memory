@@ -192,8 +192,8 @@ async def qsubmit(deps: Services, fn, *args, **kwargs) -> Any:
     try:
         return await q.submit(fn, *args, priority=priority, **kwargs)
     except (WriteQueueFullError, WriteQueueClosedError, asyncio.TimeoutError) as e:
-        logger.warning("Write queue rejected (status=503): %s", e)
-        raise HTTPException(status_code=503, detail=f"write queue busy: {e}") from e
+        logger.warning("Write queue rejected (status=503): %s: %s", type(e).__name__, e)
+        raise HTTPException(status_code=503, detail=f"write queue busy: {type(e).__name__}: {e}") from e
 
 
 def add_visual_node_to_index(deps: Services, node: dict) -> None:

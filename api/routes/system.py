@@ -125,6 +125,32 @@ def _memory_status(rss_mb, warning_mb: int, critical_mb: int) -> str:
     return "ok"
 
 
+def _write_queue_stats(deps) -> Dict[str, Any]:
+    """写队列快照（只读）。队列不存在时返回 {}，不抛异常。
+
+    只暴露适合放进 /health 的字段：stack 与完整 current_task 太长，current_task 截断。
+    """
+    q = getattr(deps, "write_queue", None)
+    if q is None or not hasattr(q, "diagnose"):
+        return {}
+    try:
+        d = q.diagnose()
+    except Exception:
+        return {}
+    cur = d.get("current_task")
+    return {
+        "depth": d.get("depth"),
+        "capacity": d.get("capacity"),
+        "low_max": d.get("low_max"),
+        "rejected_1m": d.get("rejected_1m"),
+        "timeouts_total": d.get("timeouts_total"),
+        "full_total": d.get("full_total"),
+        "worker_alive": d.get("worker_alive"),
+        "heartbeat_age": d.get("heartbeat_age"),
+        "current_task": (cur[:120] if isinstance(cur, str) else cur),
+    }
+
+
 @router.get("/memories/audit/{node_id}", summary="查询节点溯源链")
 async def get_audit_trail(
     node_id: str,
@@ -298,6 +324,7 @@ async def health_check(
         "dream_run_count": health.dream_run_count,
         "circuit_breaker": health.details.get("circuit_breaker", {}),
         "memory": memory,
+        "write_queue": _write_queue_stats(deps),
     }
 
     record_request("GET", "/health", "200", _now() - start)

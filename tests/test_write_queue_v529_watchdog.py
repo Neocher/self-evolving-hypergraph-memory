@@ -396,7 +396,13 @@ class TestM1Diagnose:
     def test_diagnose_inflight_task(self):
         """在途任务 → current_task 含 repr（写线程设置 _current_task 快照）。"""
         import threading
-        q = WriteQueue(max_pending=5, wait_timeout=0.05)
+        # wait_timeout 必须远大于本测试的观测耗时：本用例想验的是「在途任务时
+        # diagnose 能拿到 current_task 快照」，与超时无关。原先 0.05s 会与
+        # release.set() 赛跑——只要 create_task→to_thread→diagnose→release.set
+        # 超过 50ms，submit 就先超时，await task 抛 TimeoutError，用例随机变红。
+        # 2026-11-30 实测：全量跑时该路径因前面的用例占 CPU 而越过 50ms，
+        # 造成 flaky。断言逻辑完全不变，只是去掉这个无关的竞争。
+        q = WriteQueue(max_pending=5, wait_timeout=5.0)
         entered = threading.Event()
         release = threading.Event()
         try:
@@ -406,7 +412,12 @@ class TestM1Diagnose:
             import asyncio
             async def run():
                 task = asyncio.create_task(q.submit(gated))
-                await asyncio.to_thread(entered.wait, 2)
+                # 确定性等待：轮询直到写线程真的把在途任务快照放进 diagnose，
+                # 不依赖「50ms/2s 够快」这种运气（wait_timeout 只是兜底，
+                # 正确性来自这个轮询）。
+                deadline_ts = time.time() + 3.0
+                while q.diagnose()["current_task"] == "none" and time.time() < deadline_ts:
+                    await asyncio.sleep(0.01)
                 d = q.diagnose()
                 assert d["worker_alive"] is True
                 assert d["current_task"] != "none", "在途任务应有快照 repr"
@@ -425,4 +436,83 @@ class TestM1Diagnose:
             d = q.diagnose()
             assert d["worker_alive"] is True
         finally:
+            q.shutdown()
+
+
+class TestSubmitTimeoutPath:
+    """submit 在 wait_timeout 内拿不到执行机会 → 抛 TimeoutError 且计数 +1。
+
+    这是「外部写在 30s 内拿不到写槽就失败」的机制本身，也是判断
+    「503 是背压保护还是缺陷」的依据。没有这条，将来有人把 wait_timeout
+    调到 300s，全部测试照样绿，而背压实际上消失了。
+    """
+
+    def test_blocked_worker_raises_timeout_and_counts(self):
+        q = WriteQueue(max_pending=5, wait_timeout=0.05)
+        release = threading.Event()
+        entered = threading.Event()
+
+        def blocker():
+            entered.set()
+            release.wait(5)
+
+        async def run():
+            # 占住写线程的 blocker 自身也走 submit：逐次给一个远大于其执行时长
+            # 的等待窗口（wait_timeout 覆盖），否则它自己的 submit 会先超时、
+            # 污染 timeouts_total（且 release 后 await blocker_task 会抛回那个
+            # TimeoutError）。
+            # 先塞一个长任务占住唯一的写线程
+            blocker_task = asyncio.create_task(q.submit(blocker, wait_timeout=5.0))
+            # 等它真的开始执行
+            while q.diagnose()["current_task"] == "none":
+                await asyncio.sleep(0.01)
+            assert entered.is_set()
+
+            # 此刻写线程被占，下一次提交用逐次短耐心覆盖 → 必然拿不到执行机会
+            # → TimeoutError（队列仍保持 wait_timeout=0.05 的构造不变）。
+            with pytest.raises(asyncio.TimeoutError):
+                await q.submit(lambda: "never-runs", priority="high", wait_timeout=0.05)
+
+            # 超时必须被计数（/health 的 rejected_1m 靠它）
+            d = q.diagnose()
+            assert d["timeouts_total"] == 1, d
+            assert d["rejected_1m"] >= 1, d
+
+            release.set()
+            await blocker_task
+
+        try:
+            asyncio.run(run())
+        finally:
+            release.set()
+            q.shutdown()
+
+    def test_per_call_wait_timeout_override_takes_effect(self):
+        """逐次 wait_timeout 覆盖：同一队列，长/短耐心各按自己的值生效。"""
+        q = WriteQueue(max_pending=5, wait_timeout=0.05)   # 队列默认很短
+        release = threading.Event()
+
+        def blocker():
+            release.wait(5)
+
+        async def run():
+            # blocker 用显式长耐心 → 不该超时
+            blocker_task = asyncio.create_task(q.submit(blocker, wait_timeout=5.0))
+            while q.diagnose()["current_task"] == "none":
+                await asyncio.sleep(0.01)
+
+            # 这次用显式短耐心 → 必须超时
+            with pytest.raises(asyncio.TimeoutError):
+                await q.submit(lambda: None, priority="high", wait_timeout=0.05)
+
+            # 计数器只该记 1 次（blocker 那次没超时）
+            assert q.diagnose()["timeouts_total"] == 1
+
+            release.set()
+            await blocker_task
+
+        try:
+            asyncio.run(run())
+        finally:
+            release.set()
             q.shutdown()
