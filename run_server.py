@@ -36,11 +36,14 @@ def main() -> None:
     """
     cfg = load_settings()
     app = create_app()
+    # uvicorn 的 LOG_LEVELS 表只认小写键 ("info"/"warning"...)；
+    # config/defaults.yaml 里 api.log_level 写作 "INFO" → 直接透传会 KeyError('INFO')
+    # 使进程启动即崩（v6.28.0 run_server 改成读 yaml 后引入）。此处统一归一小写。
     uvicorn.run(
         app,
         host=cfg.api.host,
         port=cfg.api.port,
-        log_level=cfg.api.log_level,
+        log_level=str(cfg.api.log_level or "info").strip().lower(),
     )
 
 
