@@ -23,7 +23,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from embedding.encoder import TextEncoder, _find_model_snapshot, _BGE_M3_ONNX_REPO
+from embedding.encoder import TextEncoder, _find_model_snapshot, _BGE_M3_MODEL, _BGE_M3_ONNX_REPO
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -31,6 +31,16 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def _bge_m3_onnx_present() -> bool:
     snap = _find_model_snapshot(_BGE_M3_ONNX_REPO)
     return snap is not None and os.path.exists(os.path.join(snap, "model.onnx"))
+
+
+def _bge_m3_available() -> bool:
+    """bge-m3（ONNX 或 ST snapshot）是否已在本地 HF 缓存。
+
+    离线 CI 无缓存 → False → 依赖真实模型的测试明确 skip（不假过）；
+    本地有缓存（ONNX 或 ST）→ True → 正常运行。
+    """
+    return (_find_model_snapshot(_BGE_M3_ONNX_REPO) is not None
+            or _find_model_snapshot(_BGE_M3_MODEL) is not None)
 
 
 ONNX_PRESENT = _bge_m3_onnx_present()
@@ -49,6 +59,8 @@ def _cosine(a: np.ndarray, b: np.ndarray) -> float:
 
 @pytest.fixture(scope="module")
 def enc():
+    if not _bge_m3_available():
+        pytest.skip("bge-m3 model not cached (offline CI)")
     e = TextEncoder(device="cpu")
     e.load()
     return e
@@ -124,6 +136,8 @@ def test_onnx_dimension_512(enc):
 
 def test_default_encoder_embeds_512():
     """【v6.1】默认 bge-m3（ONNX 或 ST）加载后产出 512d 向量（MRL 截断）。"""
+    if not _bge_m3_available():
+        pytest.skip("bge-m3 model not cached (offline CI)")
     e = TextEncoder(device="cpu")
     e.load()
     assert e.dimension == 512

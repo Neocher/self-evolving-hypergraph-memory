@@ -33,5 +33,9 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
 
 EXPOSE 8000
 
+# 容器内必须监听 0.0.0.0（裸机 run_server.py 默认 127.0.0.1，Docker 需显式覆盖），
+# 否则宿主 -p 8000:8000 端口映射不可达。
+ENV SHM_API__HOST=0.0.0.0
+
 # Run migration on startup, then start server
 CMD ["python3", "run_server.py"]

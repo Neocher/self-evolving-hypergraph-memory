@@ -71,6 +71,22 @@ def _precision_candidates() -> list[str]:
     return short + long
 
 
+def _persona_hist_present() -> bool:
+    """真实基准语料 data/bench/persona_hist 是否已提交/存在（.gitignore 排除 data/*）。"""
+    return bool(list((_REPO_ROOT / "data" / "bench" / "persona_hist").glob("*.json")))
+
+
+def _reranker_available() -> bool:
+    """bge-reranker-base 是否已在本地 HF 缓存（离线 CI 无缓存 → skip）。"""
+    from embedding.encoder import _find_model_snapshot
+    return _find_model_snapshot("BAAI/bge-reranker-base") is not None
+
+
+# 384 vs 512 端到端精度/提速测试需要：真实基准语料 + 真实 reranker 模型，两者
+# 均不入库；任一缺失即 skip（不假过），配置/错峰等纯逻辑测试不受影响。
+_RERANK_E2E_PRESENT = _persona_hist_present() and _reranker_available()
+
+
 _QUERIES = ["最近的进展", "机器学习", "谁负责这个项目", "会议结论是什么",
             "任务当前状态", "如何优化检索延迟", "记忆系统如何工作", "有哪些待办事项"]
 
@@ -117,6 +133,10 @@ class TestRerankMaxLengthDefault:
 
 # ── AC2(B) + AC3(B)：真实数据 × 真实 reranker，384 vs 512 精度 + 提速 ─────────
 class TestRerank384Vs512:
+    @pytest.mark.skipif(
+        not _RERANK_E2E_PRESENT,
+        reason="requires data/bench/persona_hist + bge-reranker-base (both uncommitted)",
+    )
     def test_384_vs_512_preserves_top5_and_is_faster(self):
         candidates = _precision_candidates()
         assert len(candidates) == 15, "必须真实候选（12 短 + 3 长）"

@@ -317,14 +317,32 @@ async def cypher_query(
     deps: Services = Depends(get_services),
 ) -> dict:
     import re
-    stripped = re.sub(r'"[^"]*"|\'[^\']*\'|`[^`]*`', '', req.query)
-    blocked_pattern = re.compile(
-        r'\b(?:CREATE|DELETE|SET|DROP|MERGE|REMOVE|DETACH|INSERT|LOAD\s+CSV)\b',
-        re.IGNORECASE
+    # 只读白名单（取代旧黑名单）：先剥离字符串字面量与注释（`//` 行注释、`/* */`
+    # 块注释、`--`），再 (1) 要求查询以只读子句 MATCH / OPTIONAL MATCH 开头，
+    # (2) 拒绝任何写关键字。相比旧黑名单（不剥注释、不验入口），堵住「注释拆分
+    # 写关键字」「非 MATCH 入口」两类绕过。字符串/注释内出现写关键字不影响判定。
+    stripped = re.sub(
+        r'"[^"]*"|\'[^\']*\'|`[^`]*`|//[^\n]*|/\*.*?\*/|--[^\n]*',
+        '',
+        req.query,
+        flags=re.DOTALL,
     )
-    if blocked_pattern.search(stripped):
-        from fastapi import HTTPException as _HE
-        raise _HE(status_code=400, detail=f"Write queries blocked: contains CREATE/DELETE/SET/DROP/MERGE/REMOVE/DETACH/INSERT/LOAD CSV")
+    leading = re.compile(r'^\s*(?:OPTIONAL\s+MATCH|MATCH)\b', re.IGNORECASE)
+    if not leading.search(stripped):
+        raise HTTPException(
+            status_code=400,
+            detail="Only read-only MATCH queries are allowed",
+        )
+    write_kw = re.compile(
+        r'\b(?:CREATE|DELETE|SET|DROP|MERGE|REMOVE|DETACH|INSERT|LOAD\s+CSV|CALL|COPY|ALTER|TRUNCATE)\b',
+        re.IGNORECASE,
+    )
+    m = write_kw.search(stripped)
+    if m:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Write query blocked: {m.group(0).upper()}",
+        )
     try:
         rows = deps.graph_store.query_cypher(req.query, req.params)
         return {"rows": rows, "count": len(rows)}

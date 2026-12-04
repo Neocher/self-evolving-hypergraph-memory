@@ -13,7 +13,9 @@ services:
     volumes:
       - shm_data:/app/data
     environment:
-      - SHM_KUZU__DATABASE_PATH=/app/data/shm_kuzu_db
+      # 容器内必须监听 0.0.0.0，否则宿主端口映射（8000:8000）不可达；裸机 run_server.py 默认 127.0.0.1
+      - SHM_API__HOST=0.0.0.0
+      - SHM_OVERGRAPH__DATABASE_PATH=/app/data/shm_overgraph_db
       - SHM_LLM__ENDPOINT=${SHM_LLM_ENDPOINT:-http://127.0.0.1:11434/v1/chat/completions}
       - SHM_LLM__MODEL=${SHM_LLM_MODEL:-llama3}
       - SHM_API__LOG_LEVEL=${SHM_LOG_LEVEL:-WARNING}
