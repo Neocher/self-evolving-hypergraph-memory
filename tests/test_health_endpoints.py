@@ -29,3 +29,21 @@ def test_health_no_auth():
     # 只读探活端点不应要求身份
     r = _client().get("/api/health")
     assert r.status_code == 200
+
+
+def test_body_size_limit_malformed_content_length():
+    # 非整数 / 负数 Content-Length → 400，不因 int() ValueError 抛 500
+    r = _client().get("/api/health", headers={"content-length": "abc"})
+    assert r.status_code == 400
+    assert r.json()["error"] == "bad_request"
+
+    r = _client().get("/api/health", headers={"content-length": "-5"})
+    assert r.status_code == 400
+    assert r.json()["error"] == "bad_request"
+
+
+def test_body_size_limit_oversized():
+    # 超过 SHM_MAX_BODY（默认 8MB）→ 413
+    r = _client().get("/api/health", headers={"content-length": str(9 * 1024 * 1024)})
+    assert r.status_code == 413
+    assert r.json()["error"] == "request_too_large"

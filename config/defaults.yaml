@@ -167,7 +167,7 @@ embedding:
   device: "cuda"                # 推理设备: auto=自动检测(CUDA可用且显存充足→cuda,否则cpu) / cpu / cuda 强制（本机 2026-08-31 起强制 cuda：ST bge-m3 ~2.9G，rebuild 6020 条 3min vs ONNX CPU 84min）
 
 api:
-  host: "127.0.0.1"             # 服务监听地址（生产环境使用 0.0.0.0）
+  host: "127.0.0.1"             # 服务监听地址（裸机默认 loopback；对外/Docker 部署显式 SHM_API__HOST=0.0.0.0）
   port: 8000                     # 服务监听端口
   log_level: "INFO"              # 日志级别 (DEBUG/INFO/WARNING/ERROR)
   cors_origins: ["*"]            # CORS 允许的源

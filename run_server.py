@@ -23,16 +23,24 @@ for _env_file in [
                     os.environ[k] = v  # SHM .env 优先，覆盖已有值
 
 from api.app import create_app
+from config.settings import load_settings
 
 
 def main() -> None:
-    """控制台入口：对应 pyproject 的 ``shm-server = "run_server:main"``。"""
+    """控制台入口：对应 pyproject 的 ``shm-server = "run_server:main"``。
+
+    监听地址/端口取自 config/defaults.yaml（`api.host` 默认 127.0.0.1、`api.port`
+    默认 8000），环境变量 `SHM_API__HOST` / `SHM_API__PORT` 覆盖（settings 层已
+    映射）。裸机默认只监听 loopback；对外部署（Docker/compose）需显式
+    `SHM_API__HOST=0.0.0.0`（见 docker-compose.yml）。
+    """
+    cfg = load_settings()
     app = create_app()
     uvicorn.run(
         app,
-        host=os.environ.get("SHM_API__HOST", "0.0.0.0"),
-        port=8000,
-        log_level="info",
+        host=cfg.api.host,
+        port=cfg.api.port,
+        log_level=cfg.api.log_level,
     )
 
 

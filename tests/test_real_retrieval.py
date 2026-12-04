@@ -53,7 +53,12 @@ def _make_tfidf(docs):
 
 @pytest.fixture
 def _enc():
-    from embedding.encoder import create_encoder
+    from embedding.encoder import (
+        create_encoder, _find_model_snapshot, _BGE_M3_MODEL, _BGE_M3_ONNX_REPO,
+    )
+    if (_find_model_snapshot(_BGE_M3_ONNX_REPO) is None
+            and _find_model_snapshot(_BGE_M3_MODEL) is None):
+        pytest.skip("bge-m3 model not cached (offline CI)")
 
     enc = create_encoder()
     enc.load()

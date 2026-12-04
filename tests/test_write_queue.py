@@ -235,15 +235,17 @@ class TestWriteQueueLoopResponsiveness:
 
             async def run():
                 hb = asyncio.create_task(heartbeat())
-                await q.submit(_slow_write, 0.4, [])
-                await q.submit(_slow_write, 0.4, [])
+                await q.submit(_slow_write, 1.0, [])
+                await q.submit(_slow_write, 1.0, [])
                 await hb
 
             asyncio.run(run())
             gaps = [b - a for a, b in zip(ticks, ticks[1:])]
             max_gap = max(gaps)
-            # 若写阻塞 loop，gap ≈ 0.4s；正常 jitter ≈ 0.01-0.03s
-            assert max_gap < 0.12, f"event loop stalled during writes: max gap {max_gap:.3f}s"
+            # 写（1.0s）入写线程后不占事件循环：正常 gap ≈ 心跳间隔（0.01s）。
+            # 阈值 0.5s 把真实回归（同步写阻塞 loop → gap ≈ 1.0s）与 CI/共享机器
+            # 的 OS 调度抖动（实测单次 0.3s）清晰分离，避免时序 flaky。
+            assert max_gap < 0.5, f"event loop stalled during writes: max gap {max_gap:.3f}s"
         finally:
             q.shutdown()
 

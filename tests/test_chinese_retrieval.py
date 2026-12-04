@@ -42,9 +42,20 @@ def _make_tfidf(docs):
     return idx
 
 
+def _bge_m3_available() -> bool:
+    """bge-m3（ONNX 或 ST snapshot）是否已在本地 HF 缓存（离线 CI 无缓存 → skip）。"""
+    from embedding.encoder import _find_model_snapshot, _BGE_M3_MODEL, _BGE_M3_ONNX_REPO
+    return (_find_model_snapshot(_BGE_M3_ONNX_REPO) is not None
+            or _find_model_snapshot(_BGE_M3_MODEL) is not None)
+
+
+_BGE_M3_PRESENT = _bge_m3_available()
+
+
 class TestChineseEmbeddingRetrieval:
     """真实 bge 中文模型判别力 (不依赖 FAISS, 直接测 encoder)"""
 
+    @pytest.mark.skipif(not _BGE_M3_PRESENT, reason="bge-m3 model not cached (offline CI)")
     def test_bge_chinese_discrimination(self):
         from embedding.encoder import create_encoder
 

@@ -32,6 +32,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from gateway.gateway_api import GatewayAPI
+from shm._version import __version__
 
 logger = logging.getLogger("gateway.a2a")
 
@@ -155,11 +156,25 @@ async def _verify_auth(request: Request, call_next):
 
 async def _body_size_limit(request: Request, call_next):
     content_length = request.headers.get("content-length")
-    if content_length and int(content_length) > MAX_UPLOAD_SIZE:
-        return JSONResponse(
-            status_code=413,
-            content={"detail": f"Request body too large (max {MAX_UPLOAD_SIZE // 1024 // 1024} MB)"}
-        )
+    if content_length:
+        # 非整数 / 负数 Content-Length → 400，不抛 ValueError → 500
+        try:
+            length = int(content_length)
+        except ValueError:
+            return JSONResponse(
+                status_code=400,
+                content={"detail": f"Invalid Content-Length: {content_length!r}"}
+            )
+        if length < 0:
+            return JSONResponse(
+                status_code=400,
+                content={"detail": f"Invalid Content-Length: {content_length!r}"}
+            )
+        if length > MAX_UPLOAD_SIZE:
+            return JSONResponse(
+                status_code=413,
+                content={"detail": f"Request body too large (max {MAX_UPLOAD_SIZE // 1024 // 1024} MB)"}
+            )
     return await call_next(request)
 
 
@@ -302,7 +317,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="SHM A2A Gateway",
         description="Agent-to-Agent HTTP JSON RPC gateway for Self-evolving Hypergraph Memory",
-        version="5.10.0",
+        version=__version__,
         lifespan=lifespan,
     )
 
