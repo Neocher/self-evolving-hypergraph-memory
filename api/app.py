@@ -92,6 +92,30 @@ def _upsert_system_node(store, node_id: str, payload: str) -> None:
         )
 
 
+def _extract_system_payload(rows) -> str:
+    """从 query_cypher 结果行中取 SystemNode 的 payload 字符串。
+
+    【v6.28.1】OverGraph 把 `RETURN s.payload` 投影为键 **"s.payload"** 而不是
+    "payload"；历史代码只读 "payload" → 永远取到 "" → 梦境调度器状态每次重启
+    都静默不恢复（run_count 归零、last_dream_time 丢失），且异常只记 debug。
+    此处同时容忍别名键 / 原键 / 单值行三种投影形态，取不到返回 ""。
+    """
+    if not rows:
+        return ""
+    row = rows[0]
+    if isinstance(row, dict):
+        for key in ("payload", "s.payload"):
+            if key in row and row[key] is not None:
+                return str(row[key])
+        if len(row) == 1:  # 投影键随查询别名漂移时的兜底
+            value = next(iter(row.values()))
+            return "" if value is None else str(value)
+        return ""
+    if isinstance(row, (list, tuple)):
+        return "" if not row or row[0] is None else str(row[0])
+    return "" if row is None else str(row)
+
+
 def _persist_dream_state(svc: Services, state: dict) -> None:
     """【H4】将调度器状态写入 GraphLite SystemNode（由调度器在触发/完成时回调）。
 
@@ -912,25 +936,26 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
         try:
             rows = svc.graph_store.query_cypher(
                 "MATCH (s:SystemNode) WHERE s.id = 'dream_scheduler_state' "
-                "RETURN s.payload"
+                "RETURN s.payload AS payload"
             )
-            if rows and len(rows) > 0:
+            payload_str = _extract_system_payload(rows)
+            if payload_str:
                 import json as _json
-                row = rows[0]
-                payload_str = ""
-                if isinstance(row, dict):
-                    payload_str = str(row.get("payload", ""))
-                elif isinstance(row, (list, tuple)):
-                    payload_str = str(row[0]) if len(row) > 0 else ""
-                if payload_str:
-                    state = _json.loads(payload_str)
-                    svc.dream_scheduler.load_state(state)
-                    # 【H5】重启 reconcile：若上次梦境运行中（崩溃中断），标记 interrupted 并允许下次触发
-                    svc.dream_scheduler.reconcile_after_restart()
-                    logger.info("Dream scheduler state restored: %s", {
-                        k: v for k, v in state.items() if k != "saved_at"})
+                state = _json.loads(payload_str)
+                svc.dream_scheduler.load_state(state)
+                # 【H5】重启 reconcile：若上次梦境运行中（崩溃中断），标记 interrupted 并允许下次触发
+                svc.dream_scheduler.reconcile_after_restart()
+                logger.info("Dream scheduler state restored: %s", {
+                    k: v for k, v in state.items() if k != "saved_at"})
+            elif rows:
+                # 有状态行却取不到 payload：这是数据/投影契约问题，不能静默
+                logger.warning(
+                    "Dream scheduler state row present but payload unreadable: %r",
+                    rows[0])
         except Exception as e:
-            logger.debug("Dream scheduler state restore skipped: %s", e)
+            # 启动期状态恢复失败不应阻断启动，但必须可见（此前 debug 级被淹没）
+            logger.warning("Dream scheduler state restore failed: %s: %s",
+                           type(e).__name__, e)
 
     async def _dream_poll_loop() -> None:
         # 【v6.34 首条冷启动】错峰：首次 poll 前睡 stagger*2，避免与首条查询抢 CPU

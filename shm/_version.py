@@ -1,12 +1,22 @@
 """SHM — 自演化超图记忆系统 版本信息"""
 
-__version__ = "6.28.1"
-__version_info__ = (6, 28, 1)
-__version_name__ = "SteadyWrite"
+__version__ = "6.28.2"
+__version_info__ = (6, 28, 2)
+__version_name__ = "StateRestore"
 __release_date__ = "2026-12-10"
 
 VERSION_SUMMARY = f"""SHM v{__version__} ({__version_name__})
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+v6.28.2 (2026-12-10) StateRestore — 重启后梦境调度器状态不再静默归零:
+  • 根因: OverGraph 把 `RETURN s.payload` 投影为键 "s.payload"，而恢复代码只读
+    "payload" → 永远拿到 "" → 每次重启 dream_run_count / last_dream_time 归零，
+    且异常被 `logger.debug` 吞掉（静默失败）。实测库内 state 是完整的
+    (run_count=45)，只是读不出来。
+  • 修复: 查询改用 `RETURN s.payload AS payload`；新增 `_extract_system_payload`
+    容忍 "payload" / "s.payload" / 单值行三种投影形态；有行但取不到 payload、
+    以及恢复异常均升为 warning（启动不阻断）。
+  • 验证: 新增 tests/test_dream_state_restore.py（7 用例）；重启后 run_count 从
+    0 正确恢复为 45（修复前 0）。全量 1824 passed / 2 skipped / 0 failed。
 v6.28.1 (2026-12-10) SteadyWrite — 写队列 503 收尾 + 梦境落库切块 + 启动修复:
   【成果】/health 可见写队列健康面（depth/capacity/rejected_1m/timeouts_total/
   full_total/worker_alive/heartbeat_age/current_task）；梦境实体落库不再占死单写
