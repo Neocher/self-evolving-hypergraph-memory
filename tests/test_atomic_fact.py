@@ -81,16 +81,55 @@ class TestPersistFacts:
                 {"content": "No facts here."},
             ]
         }]
-        import asyncio
-        n = asyncio.run(p._persist_atomic_facts(store, communities))
+        n = p._persist_atomic_facts(store, communities)
         assert n >= 2, f"应落库至少 2 条事实，实际 {n}"
         # 跨调用幂等：seen 仅轮内去重；跨轮由 store 的 sha1 确定性 key 保证
         # （create_atomic_fact 同 key 复用不重复建节点）——此处只验证调用可重复。
-        n2 = asyncio.run(p._persist_atomic_facts(store, communities))
+        n2 = p._persist_atomic_facts(store, communities)
         assert n2 >= n, "重复调用应可再次触发（store 侧幂等）"
 
     def test_persist_degraded_on_store_missing(self):
         p = DreamPipeline.__new__(DreamPipeline)
-        import asyncio
-        n = asyncio.run(p._persist_atomic_facts(None, []))
+        n = p._persist_atomic_facts(None, [])
         assert n == 0, "store 缺失应静默返回 0"
+
+
+class TestPersistFactsWiring:
+    def test_atomic_facts_via_write_queue(self):
+        """生产链路：_persist_async → WriteQueue 写线程，事实必须真落库。
+
+        回归 v6.28.1：方法误写 async def 时，写线程拿到协程直接丢弃，
+        只在 GC 时留 RuntimeWarning，事实从未落库（静默失败）。
+        """
+        import asyncio
+        from core.write_queue import WriteQueue
+
+        p = DreamPipeline.__new__(DreamPipeline)
+        store = MagicMock()
+        store.create_atomic_fact = MagicMock(return_value="fact_x")
+        communities = [{
+            "episodes": [
+                {"content": "Caroline is a graduate student at Stanford University."},
+            ]
+        }]
+        q = WriteQueue(max_pending=10, wait_timeout=5.0)
+        p._write_queue = q
+        try:
+            n = asyncio.run(p._persist_async(
+                p._persist_atomic_facts, store, communities, priority="low"))
+        finally:
+            q.shutdown()
+        assert n >= 1, f"经写队列应落库事实，实际 {n}"
+        assert store.create_atomic_fact.call_count >= 1
+
+    def test_persist_async_rejects_async_fn(self):
+        """async 函数交给写线程会被静默丢弃 → 入口必须直接 TypeError。"""
+        import asyncio
+
+        async def _async_noop():
+            return 1
+
+        p = DreamPipeline.__new__(DreamPipeline)
+        p._write_queue = None
+        with pytest.raises(TypeError, match="async 函数"):
+            asyncio.run(p._persist_async(_async_noop))

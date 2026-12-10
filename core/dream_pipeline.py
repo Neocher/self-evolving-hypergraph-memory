@@ -11,6 +11,7 @@ GATHER → CLUSTER → SYNTHESIZE → COMPRESS → PRUNE → RESOLVE → AUDIT
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import math
@@ -1689,11 +1690,15 @@ Text:
                 break
         return out
 
-    async def _persist_atomic_facts(self, graphlite_store, communities: list[dict]) -> int:
+    def _persist_atomic_facts(self, graphlite_store, communities: list[dict]) -> int:
         """AtomicFact 落库（P0-③）：社区 episode 内容 → SPO 事实节点（幂等）。
 
         独立于实体落库（_persist_entities）——事实级中间层（EverOS 93.05 核心）。
         抽取失败/落库失败不阻塞（PERSIST degraded 语义）。
+
+        【v6.28.1】同步函数：唯一调用方 `_persist_async` 把它交给写线程执行
+        （`task.fn(*args)`）。此前误写 `async def` → 写线程拿到协程对象直接丢弃，
+        事实从未落库且只留 RuntimeWarning（静默失败）。
         """
         created = 0
         if graphlite_store is None or not hasattr(graphlite_store, "create_atomic_fact"):
@@ -2064,6 +2069,13 @@ Text:
 
         wait_timeout 为逐次等待上限覆盖（None → 用队列默认）；显式参数而非
         **kwargs，确保它不会误传给 fn（fallback to_thread 路径）。"""
+        if inspect.iscoroutinefunction(fn):
+            # 写线程只执行同步函数；async fn 会返回协程并被丢弃（静默不落库）。
+            # 立即炸而不是让调用方看到"成功"。
+            raise TypeError(
+                f"_persist_async: {getattr(fn, '__name__', fn)!r} 是 async 函数，"
+                "写线程只执行同步函数（协程会被丢弃、不落库）"
+            )
         if self._write_queue is not None:
             # wait_timeout 仅在需要覆盖时透传：None 时保持改造前的调用形状，
             # 鸭子类型队列替身（_RecordingQueue/SelfEvolving 等）不受新关键字影响。

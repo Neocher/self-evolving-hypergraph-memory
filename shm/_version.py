@@ -1,12 +1,33 @@
 """SHM — 自演化超图记忆系统 版本信息"""
 
-__version__ = "6.28.0"
-__version_info__ = (6, 28, 0)
-__version_name__ = "LoadShedding"
-__release_date__ = "2026-10-12"
+__version__ = "6.28.1"
+__version_info__ = (6, 28, 1)
+__version_name__ = "SteadyWrite"
+__release_date__ = "2026-12-10"
 
 VERSION_SUMMARY = f"""SHM v{__version__} ({__version_name__})
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+v6.28.1 (2026-12-10) SteadyWrite — 写队列 503 收尾 + 梦境落库切块 + 启动修复:
+  【成果】/health 可见写队列健康面（depth/capacity/rejected_1m/timeouts_total/
+  full_total/worker_alive/heartbeat_age/current_task）；梦境实体落库不再占死单写
+  线程（外部写等待 ≈4.7s，判据 <5s）；origin/main 从「默认配置启动即崩」恢复可启动。
+  【关键改动】
+  - run_server.py: uvicorn.log_level 归一为小写 —— v6.28.0 改读 yaml 后
+    defaults.yaml 的 "INFO" 直接透传触发 KeyError('INFO')，进程启动即崩。
+  - core/write_queue.py: submit() 支持逐次 wait_timeout 覆盖（梦境 low 任务给更长
+    耐心）；新增拒绝计数 rejected_1m / timeouts_total / full_total；仅按需透传
+    wait_timeout，避免鸭子类型队列替身静默失效。
+  - api/routes/system.py: 503 日志带异常类型，区分「队列满」与「等待超时」。
+  - core/dream_pipeline.py: 实体落库按实体数切块（默认 30，单社区偏斜也切），
+    low 优先级入队 + 每块一行实测日志；跨块去重。
+  - core/dream_pipeline.py: `_persist_atomic_facts` 由 async def 改回同步函数 ——
+    写线程只执行同步 fn，协程被直接丢弃 → AtomicFact 自 v6.4.0 起从未经梦境落库，
+    仅留 RuntimeWarning（静默失败）；`_persist_async` 入口新增 async fn 硬拒绝。
+  【验证】新增 tests/test_dream_persist_chunking.py（394 行，含正反两组回归、
+  跨块去重、块大小上界）；写队列用例覆盖 submit 超时路径与确定性轮询诊断；
+  AtomicFact 新增「经真实 WriteQueue 落库」+「async fn 被拒」回归；
+  相关定向用例 42 passed；版本四处（shm/_version.py + pyproject.toml + VERSION
+  + README.md）同步。
 v6.28.0 (2026-10-12) LoadShedding — 检索性能总纲（19 个提交合并发布）:
   【成果】检索中位 15.40s → 1.6~3.0s（5~9x）；稳态超时率 ~11% → 0%；
   重启后首条 12.7s → ~2.5s；**并发 8 超时 8/8 → 0/8、并发 12 12/12 → 0/12**
