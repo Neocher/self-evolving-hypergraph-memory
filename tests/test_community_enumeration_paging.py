@@ -68,14 +68,15 @@ class TestEnumerationCoverage:
 
     def test_build_index_keys_equal_community_count(self, overgraph_store):
         _create_episode(overgraph_store, "ep0", "c0", tau=1.0)
-        _persist_community(overgraph_store, "comm_a", ["ep0"], "ra")
-        _persist_community(overgraph_store, "comm_b", ["ep0"], "rb")
+        _create_episode(overgraph_store, "ep1", "c1", tau=1.0)
+        _persist_community(overgraph_store, "comm_a", ["ep0", "ep1"], "ra")
+        _persist_community(overgraph_store, "comm_b", ["ep0", "ep1"], "rb")
         _create_community(overgraph_store, "comm_empty_1")
         _create_community(overgraph_store, "comm_empty_2")
 
         edge_total, index = overgraph_store.build_community_members_index(page_size=2)
 
-        assert edge_total == 2, f"edge_total={edge_total}"
+        assert edge_total == 4, f"edge_total={edge_total}"
         assert len(index) == _community_count(overgraph_store), (
             f"sidecar 键数 {len(index)} != 全部社区数 {_community_count(overgraph_store)}"
         )
@@ -85,7 +86,8 @@ class TestEnumerationCoverage:
 
     def test_empty_communities_recorded_as_empty_lists(self, overgraph_store):
         _create_episode(overgraph_store, "ep0", "c0", tau=1.0)
-        _persist_community(overgraph_store, "comm_with_members", ["ep0"], "ra")
+        _create_episode(overgraph_store, "ep1", "c1", tau=1.0)
+        _persist_community(overgraph_store, "comm_with_members", ["ep0", "ep1"], "ra")
         _create_community(overgraph_store, "comm_empty_1")
         _create_community(overgraph_store, "comm_empty_2")
         _create_community(overgraph_store, "comm_empty_3")

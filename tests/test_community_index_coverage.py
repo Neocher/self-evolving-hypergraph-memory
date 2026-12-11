@@ -66,24 +66,26 @@ class TestIndexCoverage:
 
     def test_build_covers_all_communities_with_empty_lists(self, overgraph_store):
         _create_episode(overgraph_store, "ep0", "c0", tau=1.0)
-        _persist_community(overgraph_store, "comm_a", ["ep0"], "ra")
-        _persist_community(overgraph_store, "comm_empty", [], "empty report")
+        _create_episode(overgraph_store, "ep1", "c1", tau=1.0)
+        _persist_community(overgraph_store, "comm_a", ["ep0", "ep1"], "ra")
+        _create_community(overgraph_store, "comm_empty")
 
         edge_total, index = overgraph_store.build_community_members_index(page_size=4)
 
-        assert edge_total == 1, f"edge_total={edge_total}"
+        assert edge_total == 2, f"edge_total={edge_total}"
         assert len(index) == _community_count(overgraph_store), (
             f"sidecar 键数 {len(index)} != 全部社区数 {_community_count(overgraph_store)}"
         )
         assert "comm_empty" in index, "空社区未被收录"
         assert index["comm_empty"] == [], "空社区应存空列表而非缺失"
-        assert set(index.get("comm_a", [])) == {"ep0"}
+        assert set(index.get("comm_a", [])) == {"ep0", "ep1"}
 
     def test_loaded_index_keeps_empty_lists(self, overgraph_store):
         """空列表条目须经 refresh→load 后仍保留（否则「索引缺失=不存在」前提失效）。"""
         _create_episode(overgraph_store, "ep0", "c0", tau=1.0)
-        _persist_community(overgraph_store, "comm_a", ["ep0"], "ra")
-        _persist_community(overgraph_store, "comm_empty", [], "empty report")
+        _create_episode(overgraph_store, "ep1", "c1", tau=1.0)
+        _persist_community(overgraph_store, "comm_a", ["ep0", "ep1"], "ra")
+        _create_community(overgraph_store, "comm_empty")
         assert overgraph_store.refresh_community_members_index() is True
 
         loaded = overgraph_store._load_community_members_index()
@@ -99,12 +101,14 @@ class TestPerCommunityGating:
         self, overgraph_store, monkeypatch, caplog,
     ):
         _create_episode(overgraph_store, "ep_a", "A", tau=1.0)
-        _persist_community(overgraph_store, "comm_in", ["ep_a"], "report")
+        _create_episode(overgraph_store, "ep_a2", "A2", tau=1.0)
+        _persist_community(overgraph_store, "comm_in", ["ep_a", "ep_a2"], "report")
         assert overgraph_store.refresh_community_members_index() is True
 
         # 构建快照之后新建的社区（不在索引里）
         _create_episode(overgraph_store, "ep_b", "B", tau=1.0)
-        _persist_community(overgraph_store, "comm_out", ["ep_b"], "report")
+        _create_episode(overgraph_store, "ep_b2", "B2", tau=1.0)
+        _persist_community(overgraph_store, "comm_out", ["ep_b", "ep_b2"], "report")
 
         edge_calls: list[list[str]] = []
         real_edges = overgraph_store._community_members_from_edges
@@ -127,7 +131,7 @@ class TestPerCommunityGating:
             )
 
         assert edge_calls == [], "缺失社区不应回落原边遍历"
-        assert {m["member_id"] for m in result["comm_in"]} == {"ep_a"}
+        assert {m["member_id"] for m in result["comm_in"]} == {"ep_a", "ep_a2"}
         assert result["comm_out"] == [], "缺失社区应视为空集"
         assert refresh_calls == [(1, 2)], "缺失占比信息未送达刷新调度"
         assert any("missing 1/2 communities (50.0%)" in r.message
@@ -139,14 +143,16 @@ class TestStrictFallback:
 
     def test_strict_fallback_whole_batch(self, overgraph_store, monkeypatch):
         _create_episode(overgraph_store, "ep_a", "A", tau=1.0)
-        _persist_community(overgraph_store, "comm_in", ["ep_a"], "report")
+        _create_episode(overgraph_store, "ep_a2", "A2", tau=1.0)
+        _persist_community(overgraph_store, "comm_in", ["ep_a", "ep_a2"], "report")
         assert overgraph_store.refresh_community_members_index() is True
 
         overgraph_store.config.community_members_index_strict_fallback = True
         overgraph_store.reload_community_members_index()
 
         _create_episode(overgraph_store, "ep_b", "B", tau=1.0)
-        _persist_community(overgraph_store, "comm_out", ["ep_b"], "report")
+        _create_episode(overgraph_store, "ep_b2", "B2", tau=1.0)
+        _persist_community(overgraph_store, "comm_out", ["ep_b", "ep_b2"], "report")
 
         edge_calls: list[list[str]] = []
         real_edges = overgraph_store._community_members_from_edges
@@ -161,8 +167,8 @@ class TestStrictFallback:
         )
 
         assert edge_calls == [["comm_in", "comm_out"]], "严格模式下应整批回落原路径"
-        assert {m["member_id"] for m in result["comm_in"]} == {"ep_a"}
-        assert {m["member_id"] for m in result["comm_out"]} == {"ep_b"}
+        assert {m["member_id"] for m in result["comm_in"]} == {"ep_a", "ep_a2"}
+        assert {m["member_id"] for m in result["comm_out"]} == {"ep_b", "ep_b2"}
 
 
 class TestDisabledZeroRegression:
@@ -170,9 +176,11 @@ class TestDisabledZeroRegression:
 
     def test_disabled_sidecar_still_edge_traversal(self, overgraph_store, monkeypatch):
         _create_episode(overgraph_store, "ep_a", "A", tau=1.0)
-        _persist_community(overgraph_store, "comm_a", ["ep_a"], "report")
+        _create_episode(overgraph_store, "ep_a2", "A2", tau=1.0)
+        _persist_community(overgraph_store, "comm_a", ["ep_a", "ep_a2"], "report")
         _create_episode(overgraph_store, "ep_b", "B", tau=1.0)
-        _persist_community(overgraph_store, "comm_b", ["ep_b"], "report")
+        _create_episode(overgraph_store, "ep_b2", "B2", tau=1.0)
+        _persist_community(overgraph_store, "comm_b", ["ep_b", "ep_b2"], "report")
 
         overgraph_store.config.community_members_index_enabled = False
         overgraph_store.reload_community_members_index()
@@ -190,8 +198,8 @@ class TestDisabledZeroRegression:
         )
 
         assert edge_calls == [["comm_a", "comm_b"]], "关闭 sidecar 应整批走边遍历"
-        assert {m["member_id"] for m in result["comm_a"]} == {"ep_a"}
-        assert {m["member_id"] for m in result["comm_b"]} == {"ep_b"}
+        assert {m["member_id"] for m in result["comm_a"]} == {"ep_a", "ep_a2"}
+        assert {m["member_id"] for m in result["comm_b"]} == {"ep_b", "ep_b2"}
 
 
 class TestBackgroundRefresh:
@@ -236,9 +244,10 @@ class TestBackgroundRefresh:
 
         # 检索不受影响（无 sidecar 时走边遍历仍正确）
         _create_episode(overgraph_store, "ep_a", "A", tau=1.0)
-        _persist_community(overgraph_store, "comm_a", ["ep_a"], "report")
+        _create_episode(overgraph_store, "ep_a2", "A2", tau=1.0)
+        _persist_community(overgraph_store, "comm_a", ["ep_a", "ep_a2"], "report")
         result = overgraph_store.get_community_members_batch(["comm_a"], 10)
-        assert {m["member_id"] for m in result["comm_a"]} == {"ep_a"}
+        assert {m["member_id"] for m in result["comm_a"]} == {"ep_a", "ep_a2"}
 
 
 class TestSpeed:
@@ -248,7 +257,8 @@ class TestSpeed:
         for i in range(1, 114):
             _create_community(overgraph_store, f"comm_{i}")
         _create_episode(overgraph_store, "ep0", "c0", tau=1.0)
-        _persist_community(overgraph_store, "comm_0", ["ep0"], "report")
+        _create_episode(overgraph_store, "ep0b", "c0b", tau=1.0)
+        _persist_community(overgraph_store, "comm_0", ["ep0", "ep0b"], "report")
         assert overgraph_store.refresh_community_members_index() is True
 
         # 显式预加载 sidecar（对齐「sidecar 就绪后」前提），只计时批量取成员
@@ -260,7 +270,7 @@ class TestSpeed:
         elapsed = time.monotonic() - t0
 
         assert len(result) == 114
-        assert {m["member_id"] for m in result["comm_0"]} == {"ep0"}
+        assert {m["member_id"] for m in result["comm_0"]} == {"ep0", "ep0b"}
         assert result["comm_1"] == []
         assert elapsed < 0.1, f"sidecar 路径 114 社区耗时 {elapsed * 1000:.1f}ms ≥ 100ms"
 
