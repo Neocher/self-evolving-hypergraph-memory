@@ -873,7 +873,7 @@ class OverGraphStore:
             return []
 
     # ── EntityNode（Schema 自演化持久化，v6.1.0 P0-①）──
-    def create_entity(self, entity_name: str, entity_type: str = "Person",
+    def create_entity(self, entity_name: str, entity_type: str = "Unknown",
                       props: dict | None = None) -> str:
         """创建/复用 EntityNode（规范化 name 确定性 key 幂等）。Returns entity id.
 
@@ -1098,7 +1098,7 @@ class OverGraphStore:
         return self._flatten_view(view) if view is not None else None
 
     def link_entity_to_episode(self, entity_name: str, episode_id: str,
-                               entity_type: str = "Person") -> str:
+                               entity_type: str = "Unknown") -> str:
         """实体 → EpisodeNode MENTIONS 边（幂等）。Returns entity id."""
         eid = self.create_entity(entity_name, entity_type=entity_type)
         try:
