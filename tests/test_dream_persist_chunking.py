@@ -39,7 +39,7 @@ _NEGATIVE_MIN_WAIT = 1.5    # 远大于单块，证明被整段 2.1s 占满
 class _FakeStore:
     """最慢的那个调用：link_entity_to_episode。"""
 
-    def link_entity_to_episode(self, ent, occ):
+    def link_entity_to_episode(self, ent, occ, entity_type=None):
         time.sleep(_ENTITY_SLEEP)
         return True
 
@@ -122,7 +122,7 @@ class TestChunkDedup:
         calls = []
 
         class Store:
-            def link_entity_to_episode(self, ent, occ):
+            def link_entity_to_episode(self, ent, occ, entity_type=None):
                 calls.append((ent, occ))
                 return True
 
@@ -176,7 +176,7 @@ class TestChunkSizeBound:
         ]
 
         class Store:
-            def link_entity_to_episode(self, ent, occ):
+            def link_entity_to_episode(self, ent, occ, entity_type=None):
                 return True
 
         dp = _make_pipeline(queue=None)
@@ -225,7 +225,7 @@ class TestEntityBasedChunking:
         }
 
         class Store:
-            def link_entity_to_episode(self, ent, occ):
+            def link_entity_to_episode(self, ent, occ, entity_type=None):
                 return True
 
         dp = _make_pipeline(queue=None)
@@ -284,7 +284,7 @@ class TestEntityBasedChunking:
         ]
 
         class Store:
-            def link_entity_to_episode(self, ent, occ):
+            def link_entity_to_episode(self, ent, occ, entity_type=None):
                 return True
 
         dp = _make_pipeline(queue=None)
@@ -332,7 +332,7 @@ class TestCrossChunkDedup:
         calls = []
 
         class Store:
-            def link_entity_to_episode(self, ent, occ):
+            def link_entity_to_episode(self, ent, occ, entity_type=None):
                 calls.append((ent, occ))
                 return True
 
@@ -366,7 +366,7 @@ class TestChunkLog:
         }
 
         class Store:
-            def link_entity_to_episode(self, ent, occ):
+            def link_entity_to_episode(self, ent, occ, entity_type=None):
                 return True
 
         dp = _make_pipeline(queue=None)

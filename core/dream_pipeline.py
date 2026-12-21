@@ -48,6 +48,29 @@ class _EntityView:
         self.aliases = list(props.get("aliases") or [])
 
 
+_UNKNOWN_ENTITY_TYPE = "Unknown"
+
+
+def _classify_entity_type(name: str) -> str:
+    """规则分类器接线（TASK-20261211-07）：EntityDiscoveryEngine._infer_type → entity_type。
+
+    只接线不改分类器：调用现有 _infer_type(name, set(), [])，具象类型
+    （Person/Organization/Location/Technology/Product/Event）原样透传；
+    分类器的兜底/泛化标签 "Concept"（= 未匹配到具象规则的「不确定」，含
+    缩写与无匹配规则）与 空值/异常 一律落 "Unknown"（08 的「缺类型」约定）。
+    """
+    try:
+        from core.entity_discovery import EntityDiscoveryEngine
+        etype = EntityDiscoveryEngine()._infer_type(name, set(), [])
+    except Exception as e:
+        logger.warning("Entity type classify failed for %r: %s", name, e)
+        return _UNKNOWN_ENTITY_TYPE
+    etype = str(etype or "").strip()
+    if not etype or etype == "Concept":
+        return _UNKNOWN_ENTITY_TYPE
+    return etype
+
+
 def _community_content(comm: dict) -> str:
     """【H3/B-P0-3】community 原文：显式 content 键（若有）优先；否则拼接
     成员 episode 原文（生产 CLUSTER 唯一写入的逐条内容字段，comm["episodes"]
@@ -1583,10 +1606,12 @@ Text:
                 seen.add(ent)
                 # 【Codex 批1 P2-3】异常打 WARNING（此前裸 except 吞没难排查）；
                 # 仅在全部 occurrences 链接成功后计数（防计数虚高）。
+                etype = _classify_entity_type(ent)
                 ok = True
                 for occ in (link.get("occurrences") or []):
                     try:
-                        graphlite_store.link_entity_to_episode(ent, str(occ))
+                        graphlite_store.link_entity_to_episode(
+                            ent, str(occ), entity_type=etype)
                     except Exception as e:
                         ok = False
                         logger.warning(
