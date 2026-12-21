@@ -43,7 +43,7 @@ class _EntityView:
 
     def __init__(self, props: dict):
         self.name = str(props.get("name") or props.get("norm_name") or "")
-        self.entity_type = str(props.get("entity_type") or "Person")
+        self.entity_type = str(props.get("entity_type") or "Unknown")
         self.entity_id = str(props.get("id") or "")
         self.aliases = list(props.get("aliases") or [])
 
