@@ -1,0 +1,150 @@
+{"case": "gql", "function": "_gql_value", "input": {"value": "plain ascii"}, "output": "'plain ascii'"}
+{"case": "gql", "function": "_esc_literal", "input": {"value": "plain ascii"}, "output": "plain ascii"}
+{"case": "gql", "function": "_gql_value", "input": {"value": "with 'single' quotes"}, "output": "'with \\'single\\' quotes'"}
+{"case": "gql", "function": "_esc_literal", "input": {"value": "with 'single' quotes"}, "output": "with \\'single\\' quotes"}
+{"case": "gql", "function": "_gql_value", "input": {"value": "with \\ backslash"}, "output": "'with \\\\ backslash'"}
+{"case": "gql", "function": "_esc_literal", "input": {"value": "with \\ backslash"}, "output": "with \\\\ backslash"}
+{"case": "gql", "function": "_gql_value", "input": {"value": "with\nnewline\rreturn"}, "output": "'with\\nnewline\\rreturn'"}
+{"case": "gql", "function": "_esc_literal", "input": {"value": "with\nnewline\rreturn"}, "output": "with\\nnewline\\rreturn"}
+{"case": "gql", "function": "_gql_value", "input": {"value": "中文内容——UTF-8"}, "output": "'中文内容——UTF-8'"}
+{"case": "gql", "function": "_esc_literal", "input": {"value": "中文内容——UTF-8"}, "output": "中文内容——UTF-8"}
+{"case": "gql", "function": "_gql_value", "input": {"value": "mixed: 'a', \\b, 中文"}, "output": "'mixed: \\'a\\', \\\\b, 中文'"}
+{"case": "gql", "function": "_esc_literal", "input": {"value": "mixed: 'a', \\b, 中文"}, "output": "mixed: \\'a\\', \\\\b, 中文"}
+{"case": "gql", "function": "_gql_value", "input": {"value": true}, "output": "true"}
+{"case": "gql", "function": "_gql_value", "input": {"value": false}, "output": "false"}
+{"case": "gql", "function": "_gql_value", "input": {"value": 42}, "output": "42"}
+{"case": "gql", "function": "_gql_value", "input": {"value": -3.75}, "output": "-3.75"}
+{"case": "gql", "function": "_gql_value", "input": {"value": 0}, "output": "0"}
+{"case": "gql", "function": "_gql_value", "input": {"value": ["a", "b", "c"]}, "output": "'[\"a\", \"b\", \"c\"]'"}
+{"case": "gql", "function": "_gql_value", "input": {"value": ["含中文", "with 'quote'", "with \\slash"]}, "output": "'[\"含中文\", \"with \\'quote\\'\", \"with \\\\\\\\slash\"]'"}
+{"case": "gql", "function": "_gql_value", "input": {"value": {"k": "v"}}, "output": null}
+{"case": "gql", "function": "_gql_value", "input": {"value": null}, "output": null}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 0.0, "fact_track": "active", "node_id": "n0", "tau_form": "exp"}, "output": 1.0}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 0.0, "fact_track": "core", "node_id": "n0", "tau_form": "exp"}, "output": 1.0}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 60.0, "fact_track": "active", "node_id": "n0", "tau_form": "exp"}, "output": 0.978023}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 60.0, "fact_track": "core", "node_id": "n0", "tau_form": "exp"}, "output": 0.98895}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 1800.0, "fact_track": "active", "node_id": "n0", "tau_form": "exp"}, "output": 0.513417}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 1800.0, "fact_track": "core", "node_id": "n0", "tau_form": "exp"}, "output": 0.716531}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 3600.0, "fact_track": "active", "node_id": "n0", "tau_form": "exp"}, "output": 0.263597}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 3600.0, "fact_track": "core", "node_id": "n0", "tau_form": "exp"}, "output": 0.513417}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 7200.0, "fact_track": "active", "node_id": "n0", "tau_form": "exp"}, "output": 0.069483}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 7200.0, "fact_track": "core", "node_id": "n0", "tau_form": "exp"}, "output": 0.263597}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 0.0, "fact_track": "active", "node_id": "n_high", "tau_form": "exp"}, "output": 1.0}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 0.0, "fact_track": "core", "node_id": "n_high", "tau_form": "exp"}, "output": 1.0}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 60.0, "fact_track": "active", "node_id": "n_high", "tau_form": "exp"}, "output": 0.983471}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 60.0, "fact_track": "core", "node_id": "n_high", "tau_form": "exp"}, "output": 0.991701}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 1800.0, "fact_track": "active", "node_id": "n_high", "tau_form": "exp"}, "output": 0.606531}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 1800.0, "fact_track": "core", "node_id": "n_high", "tau_form": "exp"}, "output": 0.778801}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 3600.0, "fact_track": "active", "node_id": "n_high", "tau_form": "exp"}, "output": 0.367879}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 3600.0, "fact_track": "core", "node_id": "n_high", "tau_form": "exp"}, "output": 0.606531}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 7200.0, "fact_track": "active", "node_id": "n_high", "tau_form": "exp"}, "output": 0.135335}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 7200.0, "fact_track": "core", "node_id": "n_high", "tau_form": "exp"}, "output": 0.367879}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 0.0, "fact_track": "active", "node_id": "n_low", "tau_form": "exp"}, "output": 1.0}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 0.0, "fact_track": "core", "node_id": "n_low", "tau_form": "exp"}, "output": 1.0}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 60.0, "fact_track": "active", "node_id": "n_low", "tau_form": "exp"}, "output": 0.967216}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 60.0, "fact_track": "core", "node_id": "n_low", "tau_form": "exp"}, "output": 0.983471}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 1800.0, "fact_track": "active", "node_id": "n_low", "tau_form": "exp"}, "output": 0.367879}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 1800.0, "fact_track": "core", "node_id": "n_low", "tau_form": "exp"}, "output": 0.606531}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 3600.0, "fact_track": "active", "node_id": "n_low", "tau_form": "exp"}, "output": 0.135335}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 3600.0, "fact_track": "core", "node_id": "n_low", "tau_form": "exp"}, "output": 0.367879}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 7200.0, "fact_track": "active", "node_id": "n_low", "tau_form": "exp"}, "output": 0.018316}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 7200.0, "fact_track": "core", "node_id": "n_low", "tau_form": "exp"}, "output": 0.135335}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 0.0, "fact_track": "active", "node_id": "n0", "tau_form": "pow"}, "output": 1.0}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 0.0, "fact_track": "core", "node_id": "n0", "tau_form": "pow"}, "output": 1.0}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 60.0, "fact_track": "active", "node_id": "n0", "tau_form": "pow"}, "output": 0.989071}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 60.0, "fact_track": "core", "node_id": "n0", "tau_form": "pow"}, "output": 0.99449}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 1800.0, "fact_track": "active", "node_id": "n0", "tau_form": "pow"}, "output": 0.774597}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 1800.0, "fact_track": "core", "node_id": "n0", "tau_form": "pow"}, "output": 0.866025}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 3600.0, "fact_track": "active", "node_id": "n0", "tau_form": "pow"}, "output": 0.654654}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 3600.0, "fact_track": "core", "node_id": "n0", "tau_form": "pow"}, "output": 0.774597}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 7200.0, "fact_track": "active", "node_id": "n0", "tau_form": "pow"}, "output": 0.522233}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 7200.0, "fact_track": "core", "node_id": "n0", "tau_form": "pow"}, "output": 0.654654}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 0.0, "fact_track": "active", "node_id": "n_high", "tau_form": "pow"}, "output": 1.0}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 0.0, "fact_track": "core", "node_id": "n_high", "tau_form": "pow"}, "output": 1.0}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 60.0, "fact_track": "active", "node_id": "n_high", "tau_form": "pow"}, "output": 0.991769}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 60.0, "fact_track": "core", "node_id": "n_high", "tau_form": "pow"}, "output": 0.995859}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 1800.0, "fact_track": "active", "node_id": "n_high", "tau_form": "pow"}, "output": 0.816497}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 1800.0, "fact_track": "core", "node_id": "n_high", "tau_form": "pow"}, "output": 0.894427}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 3600.0, "fact_track": "active", "node_id": "n_high", "tau_form": "pow"}, "output": 0.707107}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 3600.0, "fact_track": "core", "node_id": "n_high", "tau_form": "pow"}, "output": 0.816497}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 7200.0, "fact_track": "active", "node_id": "n_high", "tau_form": "pow"}, "output": 0.57735}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 7200.0, "fact_track": "core", "node_id": "n_high", "tau_form": "pow"}, "output": 0.707107}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 0.0, "fact_track": "active", "node_id": "n_low", "tau_form": "pow"}, "output": 1.0}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 0.0, "fact_track": "core", "node_id": "n_low", "tau_form": "pow"}, "output": 1.0}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 60.0, "fact_track": "active", "node_id": "n_low", "tau_form": "pow"}, "output": 0.983739}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 60.0, "fact_track": "core", "node_id": "n_low", "tau_form": "pow"}, "output": 0.991769}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 1800.0, "fact_track": "active", "node_id": "n_low", "tau_form": "pow"}, "output": 0.707107}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 1800.0, "fact_track": "core", "node_id": "n_low", "tau_form": "pow"}, "output": 0.816497}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 3600.0, "fact_track": "active", "node_id": "n_low", "tau_form": "pow"}, "output": 0.57735}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 3600.0, "fact_track": "core", "node_id": "n_low", "tau_form": "pow"}, "output": 0.707107}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 7200.0, "fact_track": "active", "node_id": "n_low", "tau_form": "pow"}, "output": 0.447214}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 7200.0, "fact_track": "core", "node_id": "n_low", "tau_form": "pow"}, "output": 0.57735}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 0.0, "fact_track": "active", "node_id": "n0", "tau_form": "frac"}, "output": 1.0}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 0.0, "fact_track": "core", "node_id": "n0", "tau_form": "frac"}, "output": 1.0}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 60.0, "fact_track": "active", "node_id": "n0", "tau_form": "frac"}, "output": 0.991476}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 60.0, "fact_track": "core", "node_id": "n0", "tau_form": "frac"}, "output": 0.995715}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 1800.0, "fact_track": "active", "node_id": "n0", "tau_form": "frac"}, "output": 0.808222}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 1800.0, "fact_track": "core", "node_id": "n0", "tau_form": "frac"}, "output": 0.889229}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 3600.0, "fact_track": "active", "node_id": "n0", "tau_form": "frac"}, "output": 0.704328}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 3600.0, "fact_track": "core", "node_id": "n0", "tau_form": "frac"}, "output": 0.808222}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 7200.0, "fact_track": "active", "node_id": "n0", "tau_form": "frac"}, "output": 0.611073}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 7200.0, "fact_track": "core", "node_id": "n0", "tau_form": "frac"}, "output": 0.704328}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 0.0, "fact_track": "active", "node_id": "n_high", "tau_form": "frac"}, "output": 1.0}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 0.0, "fact_track": "core", "node_id": "n_high", "tau_form": "frac"}, "output": 1.0}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 60.0, "fact_track": "active", "node_id": "n_high", "tau_form": "frac"}, "output": 0.99359}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 60.0, "fact_track": "core", "node_id": "n_high", "tau_form": "frac"}, "output": 0.996782}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 1800.0, "fact_track": "active", "node_id": "n_high", "tau_form": "frac"}, "output": 0.845594}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 1800.0, "fact_track": "core", "node_id": "n_high", "tau_form": "frac"}, "output": 0.913739}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 3600.0, "fact_track": "active", "node_id": "n_high", "tau_form": "frac"}, "output": 0.748592}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 3600.0, "fact_track": "core", "node_id": "n_high", "tau_form": "frac"}, "output": 0.845594}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 7200.0, "fact_track": "active", "node_id": "n_high", "tau_form": "frac"}, "output": 0.645882}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 7200.0, "fact_track": "core", "node_id": "n_high", "tau_form": "frac"}, "output": 0.748592}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 0.0, "fact_track": "active", "node_id": "n_low", "tau_form": "frac"}, "output": 1.0}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 0.0, "fact_track": "core", "node_id": "n_low", "tau_form": "frac"}, "output": 1.0}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 60.0, "fact_track": "active", "node_id": "n_low", "tau_form": "frac"}, "output": 0.987281}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 60.0, "fact_track": "core", "node_id": "n_low", "tau_form": "frac"}, "output": 0.99359}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 1800.0, "fact_track": "active", "node_id": "n_low", "tau_form": "frac"}, "output": 0.748592}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 1800.0, "fact_track": "core", "node_id": "n_low", "tau_form": "frac"}, "output": 0.845594}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 3600.0, "fact_track": "active", "node_id": "n_low", "tau_form": "frac"}, "output": 0.645882}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 3600.0, "fact_track": "core", "node_id": "n_low", "tau_form": "frac"}, "output": 0.748592}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 7200.0, "fact_track": "active", "node_id": "n_low", "tau_form": "frac"}, "output": 0.572943}
+{"case": "tau", "function": "compute_tau", "input": {"dt": 7200.0, "fact_track": "core", "node_id": "n_low", "tau_form": "frac"}, "output": 0.645882}
+{"case": "gate", "function": "SSMEngine.step", "input": {"t": 0}, "output": {"gate": 0.49989, "hidden_state": [0.00704, -0.012192, -0.010282, 0.0051, 0.0, 0.0, 0.0, 0.0]}}
+{"case": "gate", "function": "MLPGate.forward", "input": {"t": 0}, "output": 0.500056}
+{"case": "gate", "function": "SSMEngine.step", "input": {"t": 1}, "output": {"gate": 0.499818, "hidden_state": [0.009616, -0.016654, -0.005758, 0.003407, 0.0, 0.0, 0.0, 0.0]}}
+{"case": "gate", "function": "MLPGate.forward", "input": {"t": 1}, "output": 0.500085}
+{"case": "gate", "function": "SSMEngine.step", "input": {"t": 2}, "output": {"gate": 0.499815, "hidden_state": [0.010559, -0.018287, -0.003708, 0.001223, 0.0, 0.0, 0.0, 0.0]}}
+{"case": "gate", "function": "MLPGate.forward", "input": {"t": 2}, "output": 0.500099}
+{"case": "gate", "function": "SSMEngine.step", "input": {"t": 3}, "output": {"gate": 0.499815, "hidden_state": [0.010904, -0.018885, -0.00294, 0.000326, 0.0, 0.0, 0.0, 0.0]}}
+{"case": "gate", "function": "MLPGate.forward", "input": {"t": 3}, "output": 0.500104}
+{"case": "gate", "function": "SSMEngine.step", "input": {"t": 4}, "output": {"gate": 0.499816, "hidden_state": [0.01103, -0.019104, -0.002657, -8e-06, 0.0, 0.0, 0.0, 0.0]}}
+{"case": "gate", "function": "MLPGate.forward", "input": {"t": 4}, "output": 0.500106}
+{"case": "calibrator", "function": "calibrate", "input": {"confidence": 1.0, "content": "fact from direct @ 1.0", "source_type": "direct"}, "output": {"calibrated": 1.0, "flagged": false}}
+{"case": "calibrator", "function": "calibrate", "input": {"confidence": 0.9, "content": "fact from direct @ 0.9", "source_type": "direct"}, "output": {"calibrated": 0.9, "flagged": false}}
+{"case": "calibrator", "function": "calibrate", "input": {"confidence": 0.5, "content": "fact from direct @ 0.5", "source_type": "direct"}, "output": {"calibrated": 0.5, "flagged": false}}
+{"case": "calibrator", "function": "calibrate", "input": {"confidence": 0.2, "content": "fact from direct @ 0.2", "source_type": "direct"}, "output": {"calibrated": 0.2, "flagged": false}}
+{"case": "calibrator", "function": "calibrate", "input": {"confidence": 1.0, "content": "fact from inferred @ 1.0", "source_type": "inferred"}, "output": {"calibrated": 0.7, "flagged": false}}
+{"case": "calibrator", "function": "calibrate", "input": {"confidence": 0.9, "content": "fact from inferred @ 0.9", "source_type": "inferred"}, "output": {"calibrated": 0.63, "flagged": false}}
+{"case": "calibrator", "function": "calibrate", "input": {"confidence": 0.5, "content": "fact from inferred @ 0.5", "source_type": "inferred"}, "output": {"calibrated": 0.35, "flagged": false}}
+{"case": "calibrator", "function": "calibrate", "input": {"confidence": 0.2, "content": "fact from inferred @ 0.2", "source_type": "inferred"}, "output": {"calibrated": 0.14, "flagged": false}}
+{"case": "calibrator", "function": "calibrate", "input": {"confidence": 1.0, "content": "fact from hearsay @ 1.0", "source_type": "hearsay"}, "output": {"calibrated": 0.4, "flagged": false}}
+{"case": "calibrator", "function": "calibrate", "input": {"confidence": 0.9, "content": "fact from hearsay @ 0.9", "source_type": "hearsay"}, "output": {"calibrated": 0.36, "flagged": false}}
+{"case": "calibrator", "function": "calibrate", "input": {"confidence": 0.5, "content": "fact from hearsay @ 0.5", "source_type": "hearsay"}, "output": {"calibrated": 0.2, "flagged": false}}
+{"case": "calibrator", "function": "calibrate", "input": {"confidence": 0.2, "content": "fact from hearsay @ 0.2", "source_type": "hearsay"}, "output": {"calibrated": 0.08, "flagged": true}}
+{"case": "hebbian", "function": "compute_connection_strength", "input": {"ai": 1.0, "aj": 1.0, "w": 0.0}, "output": 0.1}
+{"case": "hebbian", "function": "compute_connection_strength", "input": {"ai": 0.5, "aj": 0.8, "w": 0.3}, "output": 0.0397}
+{"case": "hebbian", "function": "compute_connection_strength", "input": {"ai": 0.9, "aj": 0.9, "w": 0.9}, "output": 0.0801}
+{"case": "hebbian", "function": "prune_connections", "input": {"connections": {"a": 0.5, "b": 0.9, "c": 0.1, "d": 0.7, "e": 0.3}}, "output": {"a": 0.5, "b": 0.9, "c": 0.1, "d": 0.7, "e": 0.3}}
+{"case": "hebbian", "function": "tau_decay_connections", "input": {"connections": {"low": {"x": 1.0, "y": 0.5}, "ok": {"x": 0.8, "y": 0.6}}, "decay_threshold": 0.1, "tau_map": {"low": 0.05, "ok": 0.5}}, "output": {"low": {"x": 0.5, "y": 0.25}, "ok": {"x": 0.8, "y": 0.6}}}
+{"case": "fusion", "function": "hybrid_score", "input": {"tau_score": 1.0, "vector_score": 0.0}, "output": 0.4}
+{"case": "fusion", "function": "hybrid_score", "input": {"tau_score": 0.5, "vector_score": 0.5}, "output": 0.5}
+{"case": "fusion", "function": "hybrid_score", "input": {"tau_score": 0.0, "vector_score": 1.0}, "output": 0.6}
+{"case": "fusion", "function": "hybrid_score", "input": {"tau_score": 0.8, "vector_score": 0.9}, "output": 0.86}
+{"case": "overgraph", "function": "get_episode", "input": {"id": "ep1"}, "output": {"archived": false, "content": "上海今天的天气怎么样", "created_at": 1700000000.0, "fact_track": "active", "id": "ep1", "importance": 0.5, "source_type": "direct", "tau": 1.0, "version": 1}}
+{"case": "overgraph", "function": "get_episode", "input": {"id": "ep2"}, "output": {"archived": false, "content": "机器学习是人工智能的一个分支", "created_at": 1700000060.0, "fact_track": "active", "id": "ep2", "importance": 0.5, "source_type": "direct", "tau": 1.0, "version": 1}}
+{"case": "overgraph", "function": "get_episode", "input": {"id": "ep3"}, "output": {"archived": false, "content": "中国的首都是北京", "created_at": 1700000120.0, "fact_track": "active", "id": "ep3", "importance": 0.5, "source_type": "direct", "tau": 1.0, "version": 1}}
+{"case": "overgraph", "function": "get_episode", "input": {"id": "ep4"}, "output": {"archived": false, "content": "我需要记住这条重要的记忆", "created_at": 1700000180.0, "fact_track": "active", "id": "ep4", "importance": 0.5, "source_type": "direct", "tau": 1.0, "version": 1}}
+{"case": "overgraph", "function": "get_entity", "input": {"name": "北京"}, "output": {"archived": false, "created_at": 1700000000.0, "entity_type": "City", "id": "ent_685e151824a03f3f", "name": "北京", "norm_name": "北京"}}
+{"case": "overgraph", "function": "get_entity_by_id", "input": {"id": "ent_"}, "output": [{"archived": false, "created_at": 1700000000.0, "entity_type": "City", "id": "ent_685e151824a03f3f", "name": "北京", "norm_name": "北京"}, {"archived": false, "created_at": 1700000010.0, "entity_type": "Concept", "id": "ent_dad3b4d79fbbadb4", "name": "Machine Learning", "norm_name": "machine learning"}]}
+{"case": "overgraph", "function": "get_atomic_facts_by_episode", "input": {"episode_id": "ep3"}, "output": [{"id": "fact_9328b509b9cf3a9d", "object": "中国的首都", "predicate": "是", "subject": "北京", "valid_time": "2026"}]}
+{"case": "retrieval", "function": "topk_vector", "input": {"k": 3, "query": "北京是哪个国家的首都"}, "output": [{"content": "中国的首都是北京", "node_id": "ep3", "score": 0.136165}, {"content": "机器学习是人工智能的一个分支", "node_id": "ep2", "score": 0.031545}, {"content": "上海今天的天气怎么样", "node_id": "ep1", "score": 0.025863}]}

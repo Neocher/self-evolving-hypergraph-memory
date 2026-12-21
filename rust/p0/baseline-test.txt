@@ -1,0 +1,45 @@
+/home/user/orca/workspaces/self-evolving-hypergraph-memory/shm-rust-p0/.venv/lib/python3.11/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  3%]
+........................................................................ [  7%]
+........................................................................ [ 11%]
+........................................................................ [ 15%]
+........................................................................ [ 19%]
+........................................................................ [ 23%]
+.......................................................s................ [ 27%]
+........................................................................ [ 31%]
+........................................................................ [ 35%]
+........................................................................ [ 39%]
+........................................................................ [ 43%]
+........................................................................ [ 46%]
+........................................................................ [ 50%]
+........................................................................ [ 54%]
+........................................................................ [ 58%]
+........................................................................ [ 62%]
+........................................................................ [ 66%]
+........................................................................ [ 70%]
+........................................................................ [ 74%]
+........................................................................ [ 78%]
+........................................................................ [ 82%]
+........................s............................................... [ 86%]
+........................................................................ [ 90%]
+..............................................s......................... [ 93%]
+........................................................................ [ 97%]
+.......................................                                  [100%]
+=============================== warnings summary ===============================
+tests/test_dream_ner_fix.py::TestP1TwoTimeout::test_ner_single_node_timeout_returns_empty
+tests/test_dream_ner_fix.py::TestP1TwoTimeout::test_timeout_does_not_block_other_nodes
+tests/test_dream_ner_fix.py::TestP1TwoTimeout::test_ner_with_llm_timeout_fail_fast_counter
+  /home/user/.local/share/uv/python/cpython-3.11.15-linux-x86_64-gnu/lib/python3.11/asyncio/base_events.py:1937: RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was never awaited
+    handle = None  # Needed to break cycles when an exception occurs.
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_retrieval_perf.py::TestEmbedCache::test_encoder_cache_reuse
+  /home/user/orca/workspaces/self-evolving-hypergraph-memory/shm-rust-p0/.venv/lib/python3.11/site-packages/sklearn/random_projection.py:412: DataDimensionalityWarning: The number of components is higher than the number of features: n_features < n_components (27 < 384).The dimensionality of the problem will not be reduced.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1836 passed, 3 skipped, 5 deselected, 4 warnings in 126.07s (0:02:06)
