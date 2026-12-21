@@ -2134,13 +2134,17 @@ Text:
         comm_id = comm.get("id", "")
         if not comm_id:
             return created, member_set
+        member_ids = list(comm.get("members", []))
+        # 【TASK-20261211-05】单节点占位社区不落库：成员数 < 2 直接跳过，
+        # 不建 CommunityNode、不建 COMMUNITY_MEMBER 边、不计入 created。
+        if len(member_ids) < 2:
+            return created, member_set
         try:
             with graphlite_store.batch_write_txn() as (txn, db):
                 # 阶段 1：清理该社区旧边（限定 cid，不碰外部社区）
                 # 【FIX 2026-08-09】原实现 MATCH (c:CommunityNode) 无社区过滤 →
                 # 对每个 dream 成员删除所有社区（含外部）指向它的边（实证 EXT→epX 被删）。
                 # 修复：限定 {id: $cid}，与 dream_candidate_store.py 一致。
-                member_ids = list(comm.get("members", []))
                 member_set.update(member_ids)
                 try:
                     cview = db.get_node_by_key("CommunityNode", comm_id)

@@ -157,7 +157,8 @@ class TestCommunityMembersSidecar:
     def test_sidecar_path_avoids_edge_scan(self, overgraph_store, monkeypatch):
         """AC7 代理：sidecar 命中时不触发边遍历 GQL（结构性慢路径）。"""
         _create_episode(overgraph_store, "ep_a", "A", tau=1.0)
-        _persist_community(overgraph_store, "comm_in", ["ep_a"], "report")
+        _create_episode(overgraph_store, "ep_a2", "A2", tau=1.0)
+        _persist_community(overgraph_store, "comm_in", ["ep_a", "ep_a2"], "report")
         assert overgraph_store.refresh_community_members_index() is True
 
         edge_calls: list[list[str]] = []
@@ -169,7 +170,7 @@ class TestCommunityMembersSidecar:
 
         monkeypatch.setattr(overgraph_store, "_community_members_from_edges", spy)
         result = overgraph_store.get_community_members_batch(["comm_in"], 10)
-        assert {m["member_id"] for m in result["comm_in"]} == {"ep_a"}
+        assert {m["member_id"] for m in result["comm_in"]} == {"ep_a", "ep_a2"}
         assert edge_calls == [], "sidecar 命中却仍走了边遍历路径"
 
     def test_missing_community_falls_back_to_edges(self, overgraph_store):
@@ -180,41 +181,45 @@ class TestCommunityMembersSidecar:
         test_community_index_coverage.py。
         """
         _create_episode(overgraph_store, "ep_a", "A", tau=1.0)
-        _persist_community(overgraph_store, "comm_in", ["ep_a"], "report")
+        _create_episode(overgraph_store, "ep_a2", "A2", tau=1.0)
+        _persist_community(overgraph_store, "comm_in", ["ep_a", "ep_a2"], "report")
         assert overgraph_store.refresh_community_members_index() is True
 
         overgraph_store.config.community_members_index_strict_fallback = True
         overgraph_store.reload_community_members_index()
 
         _create_episode(overgraph_store, "ep_b", "B", tau=1.0)
-        _persist_community(overgraph_store, "comm_out", ["ep_b"], "report")
+        _create_episode(overgraph_store, "ep_b2", "B2", tau=1.0)
+        _persist_community(overgraph_store, "comm_out", ["ep_b", "ep_b2"], "report")
 
         result = overgraph_store.get_community_members_batch(
             ["comm_in", "comm_out"], 10
         )
-        assert {m["member_id"] for m in result["comm_in"]} == {"ep_a"}
-        assert {m["member_id"] for m in result["comm_out"]} == {"ep_b"}
+        assert {m["member_id"] for m in result["comm_in"]} == {"ep_a", "ep_a2"}
+        assert {m["member_id"] for m in result["comm_out"]} == {"ep_b", "ep_b2"}
 
     def test_missing_sidecar_file_is_equivalent_to_disabled(self, overgraph_store):
         """AC6：无 sidecar 文件 → 走原边遍历，结果正确、不抛异常。"""
         _create_episode(overgraph_store, "ep_a", "A", tau=1.0)
-        _persist_community(overgraph_store, "comm_a", ["ep_a"], "report")
+        _create_episode(overgraph_store, "ep_a2", "A2", tau=1.0)
+        _persist_community(overgraph_store, "comm_a", ["ep_a", "ep_a2"], "report")
 
         result = overgraph_store.get_community_members_batch(["comm_a"], 10)
-        assert {m["member_id"] for m in result["comm_a"]} == {"ep_a"}
+        assert {m["member_id"] for m in result["comm_a"]} == {"ep_a", "ep_a2"}
         assert overgraph_store._load_community_members_index() is None
 
     def test_deleted_sidecar_file_zero_regression(self, overgraph_store):
         """AC6：构建后删除 sidecar 文件 → 行为与无该功能一致，不抛异常。"""
         _create_episode(overgraph_store, "ep_a", "A", tau=1.0)
-        _persist_community(overgraph_store, "comm_a", ["ep_a"], "report")
+        _create_episode(overgraph_store, "ep_a2", "A2", tau=1.0)
+        _persist_community(overgraph_store, "comm_a", ["ep_a", "ep_a2"], "report")
         assert overgraph_store.refresh_community_members_index() is True
 
         os.remove(overgraph_store._community_members_index_path())
         overgraph_store.reload_community_members_index()
 
         result = overgraph_store.get_community_members_batch(["comm_a"], 10)
-        assert {m["member_id"] for m in result["comm_a"]} == {"ep_a"}
+        assert {m["member_id"] for m in result["comm_a"]} == {"ep_a", "ep_a2"}
 
     def test_disabled_switch_ignores_sidecar(self, overgraph_store):
         """开关关闭 → sidecar 视为未加载，完全走原边遍历。"""
