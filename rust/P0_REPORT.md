@@ -101,8 +101,11 @@ and a `#[cfg(test)] mod spots` with `/// pdd_spot: 41 goes to 42.` calling
   untouched): installs pdd-kit 0.0.15, `pdd-kit tool verus install`, then runs
   `pdd-kit tool verus ready` + `node .github/pdd-kit/trust-gate.mjs verus --crate
   rust/crates/shm-core`.
-- CI run: see the PR checks. (If Actions could not start for billing/permission
-  reasons, the run annotation is recorded below under Risks.)
+- CI run (PR #11): https://github.com/Neocher/self-evolving-hypergraph-memory/actions/runs/50941916513
+  — `test (3.11)` ✓ (4m50s) and `rust-verify` ✓ (1m34s) both passed; `docker`
+  skipped (needs `main` push). One non-blocking warning annotation (Node.js 20
+  deprecation forcing actions/checkout@v4 and actions/setup-node@v4 onto the
+  Node.js 24 runner); no failure.
 
 ## 6. Golden corpus
 
