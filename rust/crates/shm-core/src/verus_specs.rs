@@ -4,6 +4,4 @@
 //! declares one again.
 use vstd::prelude::*;
 
-verus! {
-
-} // verus!
+verus! {} // verus!

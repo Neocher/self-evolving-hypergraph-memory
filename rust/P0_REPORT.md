@@ -42,6 +42,8 @@ exit 0
 | Node.js | v24.18.1 |
 | Python (venv) | 3.11.15 (system 3.14.4) |
 | glibc | 2.43 |
+| TLA+ | tla2tools 1.7.4 + Temurin JRE 21.0.13.1+2（已装，P2 状态机用；`pdd-kit tool tla ready` exit 0） |
+| Rust 开发组件 | 系统 stable 1.94.1 补装 `rustfmt`/`clippy`/`rust-analyzer`；固定 1.100.0 自带 rustfmt+clippy |
 
 ## 4. Verus verification results
 
@@ -97,6 +99,10 @@ and a `#[cfg(test)] mod spots` with `/// pdd_spot: 41 goes to 42.` calling
 
 - `.github/pdd-kit/trust-gate.mjs` written by `pdd-kit tool verus trust-gate`
   (committed; serves the `verus` backend).
+- 本地统一入口 `./rust/verify.sh [all|fmt|clippy|test|verify]`（说明见 `rust/README.md`）：
+  自己导出固定 `RUSTUP_HOME`/`RUSTUP_TOOLCHAIN`/`PATH`/`VERUS_Z3_PATH`，并 `unset LD_LIBRARY_PATH`
+  （本机 shell 的 `LD_LIBRARY_PATH=/home/user/.local/lib` 会让 `verus trust` 报
+  `BUILD ENV LD_LIBRARY_PATH=...` 整单拒绝）。实测 `./rust/verify.sh all` exit 0。
 - New `rust-verify` job added to `.github/workflows/ci.yml` (existing `test` job
   untouched): installs pdd-kit 0.0.15, `pdd-kit tool verus install`, then runs
   `pdd-kit tool verus ready` + `node .github/pdd-kit/trust-gate.mjs verus --crate

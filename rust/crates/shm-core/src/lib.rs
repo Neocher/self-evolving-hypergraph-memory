@@ -33,8 +33,10 @@ mod tests {
 #[cfg(test)]
 mod spots {
     use super::*;
-    use vstd::prelude::*;
+    // 只在 verus! 展开时被引用；普通测试构建会报 unused_imports。
     use vstd::pervasive::runtime_assert;
+    #[allow(unused_imports)]
+    use vstd::prelude::*;
     verus! {
     /// pdd_spot: 41 goes to 42.
     #[test]
