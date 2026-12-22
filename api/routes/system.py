@@ -10,7 +10,7 @@ from api.routes._deps import (
     set_trace_id, record_request, get_metrics, record_circuit_breaker,
     Depends, HTTPException, Query, Request, Response,
     uuid, np, json,
-    AuditTrace, AuditOperation, HealthStatus,
+    AuditTrace, AuditOperation, CommunityMetrics, HealthStatus,
     CypherQueryRequest,
     HealthChecker, HealthCheckResult,
     __version__, __version_name__,
@@ -333,6 +333,11 @@ async def health_check(
         graph_connected=health.graph_connected,
         faiss_loaded=health.faiss_loaded,
         dream_scheduler_running=health.dream_scheduler_running,
+        community_metrics=CommunityMetrics(
+            total=health.community_total,
+            placeholder_summary_ratio=health.community_placeholder_ratio,
+            single_node_ratio=health.community_single_node_ratio,
+        ),
         stats=stats,
         timestamp=start,
     )
