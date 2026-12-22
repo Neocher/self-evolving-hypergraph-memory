@@ -314,6 +314,15 @@ class AuditTrace(BaseModel):
 
 # ─── 健康检查 ──────────────────────────────────────────────
 
+class CommunityMetrics(BaseModel):
+    """社区健康指标。"""
+    total: int = Field(default=0, ge=0, description="CommunityNode 总数")
+    placeholder_summary_ratio: float = Field(default=0.0, ge=0.0, le=1.0,
+        description="占位摘要社区占比（summary 为空）")
+    single_node_ratio: float = Field(default=0.0, ge=0.0, le=1.0,
+        description="单节点社区占比（COMMUNITY_MEMBER 边数 < 2）")
+
+
 class HealthStatus(BaseModel):
     """深度健康检查响应。"""
     status: str = Field(..., pattern="^(ok|degraded|error)$",
@@ -322,6 +331,8 @@ class HealthStatus(BaseModel):
     faiss_loaded: bool = Field(..., description="FAISS 索引加载状态")
     dream_scheduler_running: bool = Field(default=False, description="梦境调度器运行状态")
     stats: Dict[str, Any] = Field(default_factory=dict, description="详细统计数据")
+    community_metrics: CommunityMetrics = Field(
+        default_factory=CommunityMetrics, description="社区健康指标")
     timestamp: float = Field(default=0.0, description="检查时间戳")
 
 

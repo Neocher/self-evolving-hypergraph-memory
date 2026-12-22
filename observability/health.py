@@ -11,9 +11,13 @@
 
 from __future__ import annotations
 
+import logging
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -30,6 +34,9 @@ class HealthCheckResult:
     uptime_seconds: float = 0.0
     node_count: int = 0
     hyperedge_count: int = 0
+    community_total: int = 0
+    community_placeholder_ratio: float = 0.0
+    community_single_node_ratio: float = 0.0
     last_dream_time: Optional[float] = None
     details: Dict[str, Any] = field(default_factory=dict)
 
@@ -53,8 +60,80 @@ class _ChainVerificationCache:
         return self._last_result
 
 
+def _extract_count(rows) -> Optional[int]:
+    """从聚合 COUNT 结果提取计数值；无行（查询失败）返回 None。"""
+    if not rows:
+        return None
+    row = rows[0]
+    if isinstance(row, (list, tuple)):
+        return int(row[0])
+    if isinstance(row, dict):
+        return int(row.get("cnt", 0))
+    return None
+
+
+def _compute_community_metrics(graph_store) -> dict:
+    """三条聚合查询算社区指标（TASK-20261211-06）。
+
+    - total: CommunityNode 总数
+    - placeholder_ratio: summary 为空（NULL 或 ''）的社区占比
+    - single_node_ratio: COMMUNITY_MEMBER 出边数 < 2 的社区占比
+
+    任一条查询无行（query_cypher 返回 []，图库不可用）→ 抛哨兵异常，
+    由 _CommunityMetricsCache 捕获保留 stale。
+    """
+    total = _extract_count(graph_store.query_cypher(
+        "MATCH (c:CommunityNode) RETURN count(*) AS cnt"
+    ))
+    placeholder = _extract_count(graph_store.query_cypher(
+        "MATCH (c:CommunityNode) "
+        "WHERE c.summary IS NULL OR c.summary = '' RETURN count(*) AS cnt"
+    ))
+    single = _extract_count(graph_store.query_cypher(
+        "MATCH (c:CommunityNode) "
+        "OPTIONAL MATCH (c)-[:COMMUNITY_MEMBER]->(e:EpisodeNode) "
+        "WITH c, count(e) AS mc WHERE mc < 2 RETURN count(c) AS cnt"
+    ))
+    if total is None or placeholder is None or single is None:
+        raise RuntimeError("community metrics query returned no rows")
+    total = int(total)
+    return {
+        "total": total,
+        "placeholder_ratio": (int(placeholder) / total) if total else 0.0,
+        "single_node_ratio": (int(single) / total) if total else 0.0,
+    }
+
+
+class _CommunityMetricsCache:
+    """社区指标缓存（TASK-20261211-06）：TTL 60s，双检锁，失败也推进 _last。"""
+
+    def __init__(self, max_age: float = 60.0) -> None:
+        self._lock = threading.Lock()
+        self._max_age = max_age
+        self._last = 0.0
+        self._metrics = {"total": 0, "placeholder_ratio": 0.0, "single_node_ratio": 0.0}
+
+    def get_or_refresh(self, graph_store) -> dict:
+        now = time.time()
+        if now - self._last <= self._max_age:
+            return self._metrics
+        if graph_store is None:
+            return self._metrics
+        with self._lock:
+            now = time.time()
+            if now - self._last <= self._max_age:
+                return self._metrics
+            try:
+                self._metrics = _compute_community_metrics(graph_store)
+            except Exception:
+                logger.warning("community metrics refresh failed, serving stale", exc_info=True)
+            self._last = now
+        return self._metrics
+
+
 # 模块级共享缓存实例，跨请求复用
 _CHAIN_CACHE = _ChainVerificationCache(max_age=300.0)
+_COMMUNITY_METRICS_CACHE = _CommunityMetricsCache(max_age=60.0)
 
 # 【FIX】进程级启动时间（uptime 基准）：模块导入时即记录，
 # 而非 HealthChecker 首次实例化（那样每次请求才创建 → uptime 恒≈0）
@@ -120,6 +199,12 @@ class HealthChecker:
                         result.hyperedge_count = int(row.get("cnt", 0))
             except Exception:
                 result.hyperedge_count = 0
+
+        # 【TASK-20261211-06】社区指标（独立 60s 缓存，不参与 status 判定）
+        metrics = _COMMUNITY_METRICS_CACHE.get_or_refresh(self.graph_store)
+        result.community_total = int(metrics["total"])
+        result.community_placeholder_ratio = float(metrics["placeholder_ratio"])
+        result.community_single_node_ratio = float(metrics["single_node_ratio"])
 
         if self.audit_chain is not None:
             result.chain_verified = _CHAIN_CACHE.get_or_refresh(self.audit_chain)

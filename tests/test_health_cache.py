@@ -76,7 +76,7 @@ class TestHealthCache:
         assert data["stats"]["node_count"] == 42
         assert data["stats"]["hyperedge_count"] == 8
 
-        count_queries = [q for q in store._call_log if "count(*) AS cnt" in q]
+        count_queries = [q for q in store._call_log if "count(*) AS cnt" in q and "CommunityNode" not in q]
         assert len(count_queries) == 2, (
             f"First call should run both COUNT queries, got {count_queries}"
         )
@@ -96,7 +96,7 @@ class TestHealthCache:
 
         resp1 = client.get("/health")
         assert resp1.status_code == 200
-        count_after_first = len([q for q in store._call_log if "count(*) AS cnt" in q])
+        count_after_first = len([q for q in store._call_log if "count(*) AS cnt" in q and "CommunityNode" not in q])
         assert count_after_first == 2
 
         resp2 = client.get("/health")
@@ -105,7 +105,7 @@ class TestHealthCache:
         assert data2["stats"]["node_count"] == 42
         assert data2["stats"]["hyperedge_count"] == 8
 
-        count_after_second = len([q for q in store._call_log if "count(*) AS cnt" in q])
+        count_after_second = len([q for q in store._call_log if "count(*) AS cnt" in q and "CommunityNode" not in q])
         assert count_after_second == 2, (
             f"Second call within TTL should NOT run COUNT queries, "
             f"but got {count_after_second} (first had {count_after_first})"
@@ -119,7 +119,7 @@ class TestHealthCache:
         monkeypatch.setattr(_sys_module, "_now", lambda: fake_now)
 
         resp1 = client.get("/health")
-        count_after_first = len([q for q in store._call_log if "count(*) AS cnt" in q])
+        count_after_first = len([q for q in store._call_log if "count(*) AS cnt" in q and "CommunityNode" not in q])
         assert count_after_first == 2
 
         fake_now += 6.0  # past 5s TTL
@@ -129,7 +129,7 @@ class TestHealthCache:
         data2 = resp2.json()
         assert data2["stats"]["node_count"] == 42
 
-        count_after_second = len([q for q in store._call_log if "count(*) AS cnt" in q])
+        count_after_second = len([q for q in store._call_log if "count(*) AS cnt" in q and "CommunityNode" not in q])
         assert count_after_second == 4, (
             f"After TTL expiry should re-run COUNT queries, "
             f"got {count_after_second} total (first had {count_after_first})"

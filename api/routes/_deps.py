@@ -28,6 +28,7 @@ from api.models import (
     AuditTrace,
     CommunityInfo,
     CommunityListResponse,
+    CommunityMetrics,
     DreamReport,
     DreamTriggerResponse,
     EpisodeCreate,
