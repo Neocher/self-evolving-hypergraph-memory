@@ -189,6 +189,10 @@ community:
   template_threshold: 5          # ≤5 节点用模板，>5 用 LLM
   jaccard_threshold: 0.8         # 冲突检测 Jaccard 相似度阈值
   max_keywords: 10               # 模板报告最大关键词数
+  # ── 社区保留策略（软归档，TASK-20261211-09）──
+  retention_enabled: true        # 总开关；false = 零动作（不扫描、不归档）
+  retention_window_days: 30      # 旧社区窗口（天）：created_at < now - N 天 → 候选
+  retention_min_interval_s: 3600.0  # 两次保留扫描最小间隔（秒）：时间门控防每梦全扫
 
 llm:
   endpoint: "http://127.0.0.1:11434/v1/chat/completions"  # LLM API 端点（Ollama 默认）

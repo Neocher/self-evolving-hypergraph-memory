@@ -1388,6 +1388,20 @@ class OverGraphStore:
                     str(node_id)[:12], str(replacement_id)[:12], exc_info=True)
         return True
 
+    def archive_community(self, community_id: str, archived_at: float | None = None) -> bool:
+        """软归档 CommunityNode（archived=true + archived_at），禁止 DETACH DELETE。"""
+        try:
+            result = self._locked_execute_gql(
+                f"MATCH (c:{LABEL_COMMUNITY} {{id: $id}}) "
+                f"SET c.archived = true, c.archived_at = $ts",
+                {"id": str(community_id), "ts": float(archived_at or time.time())},
+            )
+        except Exception:
+            logger.warning("archive_community failed for %s", str(community_id)[:12], exc_info=True)
+            return False
+        ms = (result or {}).get("mutation_stats") or {}
+        return int(ms.get("nodes_updated", 0)) > 0
+
     def unarchive(self, node_id: str) -> bool:
         """撤销归档：SET archived=false（幂等；节点不存在 → False）。"""
         try:
