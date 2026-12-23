@@ -1,0 +1,11 @@
+{
+  "command": ".venv/bin/python rust/p0/capture_golden.py",
+  "epoch_now": 1700000000.0,
+  "generator": "rust/p0/capture_golden.py",
+  "git_commit": "d6509aba4c8ae9525ef0f9aa470d5b8531739992",
+  "note": "deterministic; wall clock is never read (force_now/created_at fixed, calibrator driven with non-flagging inputs)",
+  "numpy_version": "2.4.6",
+  "python_version": "3.11.15",
+  "record_count": 150,
+  "seed": 42
+}
