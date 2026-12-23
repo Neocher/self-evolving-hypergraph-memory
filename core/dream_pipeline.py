@@ -341,6 +341,8 @@ class DreamPipeline:
         # （settings.schema_versioning.enabled 时惰性建；默认关 → 永不触碰）
         self._schema_registry = None
         self._schema_episodes: set[str] = set()
+        # 【TASK-20261211-09】社区保留扫描上次时间戳（跨梦境记忆，门控防每梦全扫）
+        self._last_retention_ts: Optional[float] = None
 
     async def retrieval_health_probe(self, nodes: list[dict],
                                      sample_size: int = 5) -> float:
@@ -1587,11 +1589,91 @@ Text:
                 self._persist_schema_evolution, graphlite_store, communities)
             await self._persist_async(
                 self._persist_atomic_facts, graphlite_store, communities)
+            # 【TASK-20261211-09】社区保留策略（软归档）：best-effort，异常隔离
+            # 不抛、不置 persist_degraded —— 失败不影响梦境核心落库。
+            await self._persist_community_retention(graphlite_store)
         except Exception as persist_exc:
             persist_degraded = True
             logger.error("Dream %s: PERSIST partial failure (degraded, next dream repairs): %s: %s",
                          dream_id, type(persist_exc).__name__, persist_exc)
         return persist_created, persist_deleted, all_removed_ids, persist_degraded
+
+    async def _persist_community_retention(
+        self, graphlite_store, now: float | None = None
+    ) -> dict:
+        """社区保留策略（软归档，TASK-20261211-09）。
+
+        时间门控 + 异常隔离：开关关闭 / 间隔未到直接返回全 0；扫描/归档过程
+        任何异常吞掉打 WARNING，绝不向上抛（不触发 _persist_direct 外层 except、
+        不置 persist_degraded）。统计四键：
+        scanned / archived / skipped_sidecar / skipped_protected。
+        """
+        from config.settings import get_settings
+        cfg = get_settings().community
+        if not cfg.retention_enabled:
+            return {"scanned": 0, "archived": 0, "skipped_sidecar": 0, "skipped_protected": 0}
+        now = now if now is not None else time.time()
+        if (self._last_retention_ts is not None
+                and now - self._last_retention_ts < cfg.retention_min_interval_s):
+            return {"scanned": 0, "archived": 0, "skipped_sidecar": 0, "skipped_protected": 0}
+        self._last_retention_ts = now
+        try:
+            return self._run_community_retention(graphlite_store, now, cfg)
+        except Exception:
+            logger.warning("community retention failed (best-effort, non-fatal)", exc_info=True)
+            return {"scanned": 0, "archived": 0, "skipped_sidecar": 0, "skipped_protected": 0}
+
+    def _run_community_retention(self, graphlite_store, now: float, cfg) -> dict:
+        """候选（旧+未归档+无活跃成员）→ 排除 sidecar 覆盖 → 软归档。"""
+        cutoff = now - cfg.retention_window_days * 86400.0
+        ids = graphlite_store._enumerate_community_ids()
+        if not ids:
+            return {"scanned": 0, "archived": 0, "skipped_sidecar": 0, "skipped_protected": 0}
+        # 一次批量取回全部社区节点 props（created_at / archived）
+        props_by_id: dict[str, dict] = {}
+        for n in graphlite_store.get_episodes_batch(ids):
+            nid = str(n.get("id") or "")
+            if nid:
+                props_by_id[nid] = n
+        # sidecar 覆盖判定：键存在且成员列表非空才算覆盖（空列表不算）
+        sidecar = graphlite_store._load_community_members_index()
+        # 活跃成员集合：社区有 ≥1 条 COMMUNITY_MEMBER 边指向未归档 EpisodeNode
+        active_rows = graphlite_store.query_cypher(
+            "MATCH (c:CommunityNode)-[:COMMUNITY_MEMBER]->(e:EpisodeNode) "
+            "WHERE e.archived IS NULL OR e.archived = false "
+            "RETURN c.id AS cid"
+        )
+        active = {str(r.get("cid")) for r in (active_rows or []) if r.get("cid")}
+        scanned = 0
+        archived = 0
+        skipped_sidecar = 0
+        skipped_protected = 0
+        for cid in ids:
+            props = props_by_id.get(cid) or {}
+            created_at = props.get("created_at")
+            try:
+                created_at = float(created_at)
+            except (TypeError, ValueError):
+                created_at = None
+            if created_at is None or created_at >= cutoff:
+                continue  # 新社区 / 无创建时间 → 不动
+            if props.get("archived") in (True, "true", 1):
+                continue  # 已归档（幂等）
+            scanned += 1
+            if sidecar is not None and sidecar.get(cid):
+                skipped_sidecar += 1
+                continue
+            if cid in active:
+                skipped_protected += 1
+                continue
+            if graphlite_store.archive_community(cid, now):
+                archived += 1
+        return {
+            "scanned": scanned,
+            "archived": archived,
+            "skipped_sidecar": skipped_sidecar,
+            "skipped_protected": skipped_protected,
+        }
 
     def _persist_entities_chunk(
         self, graphlite_store, communities: list[dict], seen: set[str]

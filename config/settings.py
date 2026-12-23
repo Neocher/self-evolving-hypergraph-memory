@@ -458,6 +458,16 @@ class CommunityConfig:
     template_threshold: int = 5
     jaccard_threshold: float = 0.8
     max_keywords: int = 10
+    retention_enabled: bool = True
+    retention_window_days: float = 30.0
+    retention_min_interval_s: float = 3600.0
+
+    def __post_init__(self) -> None:
+        # 非法值回落：窗口 ≤0 → 视为禁用（不归档）；间隔 <0 → 0（每梦都允许扫描）
+        if self.retention_window_days <= 0:
+            self.retention_enabled = False
+        if self.retention_min_interval_s < 0:
+            self.retention_min_interval_s = 0.0
 
 
 @dataclass
